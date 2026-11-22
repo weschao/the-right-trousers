@@ -187,6 +187,8 @@ export function gameScoringEfficiency(game){
  return goals/(goals+turnovers);
 }
 export function gameOse(game,teams){const team=teams.find(t=>t.name===PER_GAME_OSE_TEAM);return team&&(game.teamId===team.id||game.opponentTeamId===team.id)?gameScoringEfficiency(game):OSE;}
+// a setting that nothing reads any more (the per-game oSE override, removed 2026-11-22)
+export function clearGameOseSetting(game){if(!game.settings||!('ose' in game.settings))return false;delete game.settings.ose;if(Object.keys(game.settings).length===0)delete game.settings;return true;}
 // Season/game-library summary rates. Keeping this event-derived makes the
 // dashboard usable with imported games and future data sources alike.
 // finished possessions of the given side; a stall ends a possession but is not a throw. unfinished possessions are ignored.
@@ -499,7 +501,7 @@ function clearUnguardedBreaks(game){
 export function mergeData(current,incoming){
  validateData(incoming);const next=structuredClone(current);let added=0,skipped=0;
  for(const t of incoming.teams){const existing=next.teams.find(x=>x.id===t.id);if(!existing)next.teams.push(t);else{for(const p of t.players){const known=existing.players.find(x=>x.id===p.id);if(!known)existing.players.push(p);else for(const field of ['number','gender'])if(!known[field]&&p[field])known[field]=p[field];}existing.groups??=[];for(const group of t.groups||[])if(!existing.groups.some(x=>x.id===group.id))existing.groups.push(group);if(existing.rating==null&&t.rating!=null)existing.rating=t.rating;}}
- for(const g of incoming.games){const existing=next.games.find(x=>x.id===g.id);if(existing){skipped++;if(!existing.tournament&&g.tournament)existing.tournament=g.tournament;if(existing.opponentRating==null&&g.opponentRating!=null)existing.opponentRating=g.opponentRating;}else{clearBlankPlayerIds(g);applyUnguarded(g);next.games.push(g);added++;}}
+ for(const g of incoming.games){const existing=next.games.find(x=>x.id===g.id);if(existing){skipped++;if(!existing.tournament&&g.tournament)existing.tournament=g.tournament;if(existing.opponentRating==null&&g.opponentRating!=null)existing.opponentRating=g.opponentRating;}else{clearBlankPlayerIds(g);clearGameOseSetting(g);applyUnguarded(g);next.games.push(g);added++;}}
  for(const source of incoming.sources||[])if(!next.sources.some(s=>s.id===source.id))next.sources.push(source);
  return {data:next,added,skipped};
 }
