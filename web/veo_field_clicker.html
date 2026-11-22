@@ -844,7 +844,8 @@ async function downloadFootage() {
   if (footageController || !footageState().available) return;
   const controller = footageController = new AbortController();
   const status = element('footage-status');
-  const snapshot = structuredClone({lens: state.lens, fit: state.fit, drift: state.drift, field: state.field, offset: state.videoStartVeoSeconds, scoreboard: trackerConnection?.completed ? scoreboard : null, timestamps: trackerConnection?.getPointTimestampFile?.({offset: state.videoStartVeoSeconds}) || null});
+  const snapshot = structuredClone({lens: state.lens, fit: state.fit, drift: state.drift, field: state.field, offset: state.videoStartVeoSeconds, scoreboard: null, // a baked score bug pans with the sphere, so the export omits it (the EPT viewer pins its own)
+    timestamps: trackerConnection?.getPointTimestampFile?.({offset: state.videoStartVeoSeconds}) || null});
   const source = video.currentSrc || video.src;
   const name = `veo-${state.match?.slug || 'footage'}-360.mp4`;
   let writable = null;
