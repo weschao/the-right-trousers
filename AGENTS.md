@@ -16,7 +16,7 @@ EPT means enhanced pitch tracker.
 
 ## Performance
 
-- `gameOse` (season OSE for Mischief 2026), `cachedMatchupBreakdown` (all players of a game in one `matchupBreakdowns` pass) and `pointAdvancedRows` (per-point EDGE/opportunities from `pointEdgeRows`, summed for the EAPpm baselines) are cached until the next `render()` or `persist()`. Any code that edits data and then computes stats without one of those in between reads stale values. Cached breakdown rows are shared: copy before changing them.
+- `cachedMatchupBreakdown` (all players of a game in one `matchupBreakdowns` pass) and `pointAdvancedRows` (per-point EDGE/opportunities from `pointEdgeRows`, summed for the EAPpm baselines) are cached until the next `render()` or `persist()`. Any code that edits data and then computes stats without one of those in between reads stale values. Cached breakdown rows are shared: copy before changing them.
 - Time the UI in headless Chrome over CDP, not the in-app browser pane: when the pane is hidden its timings ran 3-5× slower and swung run to run (2026-11-12). Compare old against new on the same seeded data and check the HTML is identical. Style and layout of the all-teams table (~8k cells) cost ~55 ms, so `statsTable` paints the first `FIRST_PAINT_ROWS` (40) rows and leaves the rest in a `hidden` tbody that `bind` shows after the first paint. Columns did not shift on reveal for any team. Code reading the stats table must not assume one tbody or that every row is shown right after render.
 - EAPpm baselines used to rerun `advancedStatsFor` on each game minus the guarded points, per player × opponent × game: 1.4 s for all teams on the 2026-11-11 library (35 games). They now sum per-point rows, which works because throwing/receiving/secondary EDGE and opportunities are point-local; `pointEdgeRows`, `advancedStatsFor` and `statsFor` share `creditPointEdges` and `pointHasOpportunity`, so keep any new point-spanning state out of those. Spreading a template into each `statsFor` row was slower than the literal (tried twice).
 
@@ -44,6 +44,9 @@ EPT means enhanced pitch tracker.
 ## Stats terminology
 
 - EAPpm means Edge Allowed/point +/-.
+- EDGE constants live in core.js: `EDGE_YARD_VALUE` (.0071/yd) and `EDGE_GOAL_VALUE` (.185) for every game, and `OSE` (.532) as the turnover cost for every game not involving `PER_GAME_OSE_TEAM` (Mischief 2026, matched by name). Games involving that team use `gameScoringEfficiency(game)`: all goals / (all goals + all turnovers), both teams, so a game and its mirror agree. `gameOse(game,teams)` picks between them; app.js caches it per game id in `gameOseCache` until the next `render()`/`persist()`. The derivation is in the comment above the constants.
+- The per-game oSE override (`game.settings.ose`) was removed on 2026-11-22. `clearGameOseSetting` strips it on local startup and on JSON import, and migration 202611220001 strips it from the cloud (not applied automatically: migrations are applied by hand).
+- Only 6 of the 24 Mischief 2026 games in the 2026-11-19 library record the opponent's throws (Tower 9/26, Lotus 9/26 and 9/27, Polar Bears 9/13 and 9/27, Donuts 9/13). In the rest, opponent goals have no pass, but opponent turnovers are recorded. Any "both teams" gain or assist total must use only those games.
 
 ## Screen terminology
 
