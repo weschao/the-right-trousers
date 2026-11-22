@@ -11,6 +11,7 @@ EPT means enhanced pitch tracker.
 - The sidebar shows `Build dev` when served from `web/`, or a hash and timestamp in built copies, so the running version can be checked at a glance.
 - After changes: `npm test`, then `npm run native:sync` (builds `dist/` and copies into `ios/` and `android/`). The native apps still need a rebuild in Xcode / Android Studio.
 - `web/initial-data.json` (startup seed, loaded only when the library is empty) is gitignored and not copied into `dist/`, so native apps never seed. It must use `"format": "righttrousers"`; the startup check rejects anything else silently.
+- `cloud-config.js` has cloud enabled, so a fresh origin shows the Google sign-in. To drive the UI on your own port, serve `web/` with that file's `enabled:true` rewritten to `false` in the response (never edit the file); the origin then seeds from `initial-data.json`.
 - Drive the UI in the in-app browser: the pitch accepts synthetic `MouseEvent('click',{clientX,clientY})` on `#pitch`; saved data is readable from IndexedDB `right-trousers-local` / store `data` / key `library`.
 
 ## Performance
@@ -18,6 +19,12 @@ EPT means enhanced pitch tracker.
 - `gameOse` (season OSE for Mischief 2026), `cachedMatchupBreakdown` (all players of a game in one `matchupBreakdowns` pass) and `pointAdvancedRows` (per-point EDGE/opportunities from `pointEdgeRows`, summed for the EAPpm baselines) are cached until the next `render()` or `persist()`. Any code that edits data and then computes stats without one of those in between reads stale values. Cached breakdown rows are shared: copy before changing them.
 - Time the UI in headless Chrome over CDP, not the in-app browser pane: when the pane is hidden its timings ran 3-5× slower and swung run to run (2026-11-12). Compare old against new on the same seeded data and check the HTML is identical. Style and layout of the all-teams table (~8k cells) cost ~55 ms, so `statsTable` paints the first `FIRST_PAINT_ROWS` (40) rows and leaves the rest in a `hidden` tbody that `bind` shows after the first paint. Columns did not shift on reveal for any team. Code reading the stats table must not assume one tbody or that every row is shown right after render.
 - EAPpm baselines used to rerun `advancedStatsFor` on each game minus the guarded points, per player × opponent × game: 1.4 s for all teams on the 2026-11-11 library (35 games). They now sum per-point rows, which works because throwing/receiving/secondary EDGE and opportunities are point-local; `pointEdgeRows`, `advancedStatsFor` and `statsFor` share `creditPointEdges` and `pointHasOpportunity`, so keep any new point-spanning state out of those. Spreading a template into each `statsFor` row was slower than the literal (tried twice).
+
+## Local 360 footage (EPT)
+
+- "Local footage" (beside "Embed Veo" / "Use Enhanced Tracker") sets `g.localFootage = {name, size}` with `g.enhancedTracker`; `enhancedEnabled` accepts it in place of a Veo link. The File is held only in memory (`rememberLocalFootage` in enhanced-tracker.js); after a reload the viewer asks for the file again and warns, by opening the cones, if the name differs.
+- The clicker treats the file as a lens of `kind: 'equirectangular'`, addressed in the same 2048 x 2048 units as Veo's stacked frame (u = 1024 straight ahead, v = 0 straight up), so jersey sampling and the cone ray-homography work unchanged. Views of it carry `sphere: true` (yaw wraps, the cylinder can show 360°). Footage export is Veo-only.
+- An EPT game with no points starts its first point from Next point. The clicker's `onBegin` has not been called since the in-video Begin button was removed (7724f91).
 
 ## Data model notes
 

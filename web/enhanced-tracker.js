@@ -6,18 +6,21 @@ export function isVeoLink(value){try{const url=new URL(/^app\.veo\.co(?:[/?#]|$)
 export function videoTimestamp(seconds){const hundredths=Math.max(0,Math.round(seconds*100)),whole=Math.floor(hundredths/100),rest=String(whole%60).padStart(2,'0'),fraction=String(hundredths%100).padStart(2,'0');return `${Math.floor(whole/60)}:${rest}.${fraction}`;}
 export function clickMetadata(click){return {videoTimestamp:videoTimestamp(click.veoSeconds),videoSeconds:click.videoSeconds,veoSeconds:click.veoSeconds};}
 export function clickLocation(click,field){return {x:Math.max(0,Math.min(field.length,click.x)),y:Math.max(0,Math.min(field.width,click.y))};}
+// Local 360 files live only in memory: the game records the name, and the viewer asks again after a reload.
+const localFootageFiles=new Map();
+export function rememberLocalFootage(gameId,file){localFootageFiles.set(gameId,file);}
 // Both the live tracker and PVL use this lifecycle; each supplies its own UI callbacks.
 export class EnhancedConnection {
  constructor(frame,game,{initialSeconds=null,captureEscape=false,onApi,onConnected,...callbacks}={}){Object.assign(this,{frame,game,captureEscape,onApi,onConnected,callbacks});this.pendingSeek=initialSeconds;this.ready=false;this.disposed=false;this.load=()=>this.connect();this.escape=event=>{if(event.key==='Escape'&&!this.frame.contentDocument?.querySelector('#shortcut-dialog')?.open){event.preventDefault();event.stopImmediatePropagation();this.callbacks.onEscape?.();}};}
  start(){this.frame.addEventListener('load',this.load);this.connect();return this;}
- connect(){if(this.disposed||this.api)return;const api=this.frame.contentWindow?.VeoTracker;if(!api)return;this.api=api;this.onApi?.(api);if(this.captureEscape)this.frame.contentWindow.addEventListener('keydown',this.escape,true);const callbacks=Object.fromEntries(Object.entries(this.callbacks).map(([key,value])=>[key,typeof value==='function'?(...args)=>{if(!this.disposed)return value(...args);}:value]));api.connect({url:this.game.videoLink,field:this.game.field,session:this.game.veoSession,getPointTimestampFile:options=>pointTimestampFile(this.game,options),...callbacks,onReady:ready=>{if(this.disposed)return;this.ready=ready;callbacks.onReady?.(ready);this.flushSeek();}});this.onConnected?.(api);this.flushSeek();}
+ connect(){if(this.disposed||this.api)return;const api=this.frame.contentWindow?.VeoTracker;if(!api)return;this.api=api;this.onApi?.(api);if(this.captureEscape)this.frame.contentWindow.addEventListener('keydown',this.escape,true);const callbacks=Object.fromEntries(Object.entries(this.callbacks).map(([key,value])=>[key,typeof value==='function'?(...args)=>{if(!this.disposed)return value(...args);}:value]));api.connect({url:this.game.videoLink,local:this.game.localFootage||null,file:this.game.localFootage?localFootageFiles.get(this.game.id)||null:null,onLocalFile:file=>rememberLocalFootage(this.game.id,file),field:this.game.field,session:this.game.veoSession,getPointTimestampFile:options=>pointTimestampFile(this.game,options),...callbacks,onReady:ready=>{if(this.disposed)return;this.ready=ready;callbacks.onReady?.(ready);this.flushSeek();}});this.onConnected?.(api);this.flushSeek();}
  seek(seconds){this.pendingSeek=seconds;this.flushSeek();}
  flushSeek(){if(!this.api||this.pendingSeek===null||this.disposed)return;const seconds=this.pendingSeek;this.pendingSeek=null;this.api.seekVeo(seconds);}
  dispose(){this.disposed=true;this.pendingSeek=null;this.frame.removeEventListener('load',this.load);if(this.captureEscape)this.frame.contentWindow?.removeEventListener('keydown',this.escape,true);this.api?.pause();}
 }
-export const enhancedEnabled=g=>!!g?.enhancedTracker&&isVeoLink(g.videoLink);
+export const enhancedEnabled=g=>!!g?.enhancedTracker&&(!!g.localFootage||isVeoLink(g.videoLink));
 const htmlAttr=value=>String(value).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-export function enhancedMarkup(g){return `<div class="enhanced-viewer" data-enhanced-game="${htmlAttr(g.id)}" data-enhanced-link="${htmlAttr(g.videoLink)}"><div class="enhanced-video"><iframe title="Enhanced Veo pitch tracker" src="./veo_field_clicker.html" allow="autoplay; fullscreen"></iframe></div><aside class="enhanced-side" aria-label="Point setup"></aside></div>`;}
+export function enhancedMarkup(g){return `<div class="enhanced-viewer" data-enhanced-game="${htmlAttr(g.id)}" data-enhanced-link="${htmlAttr(g.localFootage?'local:'+g.localFootage.name:g.videoLink)}"><div class="enhanced-video"><iframe title="Enhanced Veo pitch tracker" src="./veo_field_clicker.html" allow="autoplay; fullscreen"></iframe></div><aside class="enhanced-side" aria-label="Point setup"></aside></div>`;}
 // Match stable siblings, inserting/removing around the viewer rather than ever
 // detaching it. Detaching even briefly causes browsers to reload an iframe.
 function nodeKey(node){return node.nodeType===1?`${node.tagName}:${node.id||node.classList[0]||''}`:String(node.nodeType);}

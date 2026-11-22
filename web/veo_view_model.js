@@ -93,9 +93,27 @@
   const block = transform => transform.slice(0, 3).map(row => row.slice(0, 3));
   const translation = transform => transform.slice(0, 3).map(row => row[3]);
 
+  // a monoscopic equirectangular 360 video is addressed in the same 2048 x 2048 units as Veo's stacked frame,
+  // whatever its real size, so code that draws a frame into a 2048 square reads either: u runs once round the
+  // horizon starting behind the camera (u = 1024 straight ahead), v from straight up (0) to straight down (2048)
+  const EQUIRECTANGULAR_UNITS = 2048;
+  function equirectangularDirection(u, v) {
+    const longitude = (u / EQUIRECTANGULAR_UNITS - 0.5) * 2 * Math.PI;
+    const latitude = (0.5 - v / EQUIRECTANGULAR_UNITS) * Math.PI;
+    return [Math.cos(latitude) * Math.sin(longitude), -Math.sin(latitude), Math.cos(latitude) * Math.cos(longitude)];
+  }
+  function directionToEquirectangular(direction) {
+    const length = Math.hypot(...direction);
+    const longitude = Math.atan2(direction[0], direction[2]);
+    const latitude = Math.asin(Math.max(-1, Math.min(1, -direction[1] / length)));
+    const u = (longitude / (2 * Math.PI) + 0.5) * EQUIRECTANGULAR_UNITS;
+    return {u: u >= EQUIRECTANGULAR_UNITS ? u - EQUIRECTANGULAR_UNITS : u, v: (0.5 - latitude / Math.PI) * EQUIRECTANGULAR_UNITS};
+  }
+
   // stacked-frame pixel -> the ray it looks along, in the RIG frame: which lens, a unit direction, and the
   // lens centre relative to the rig centre. needs only the lens model, not the rig's pose on the field
   function pixelToRigRay(rig, u, v) {
+    if (rig.kind === 'equirectangular') return {lens: 0, direction: equirectangularDirection(u, v), origin: [0, 0, 0]};
     const lens = v >= ROWS ? 1 : 0;
     const matrix = rig.cameraMatrices[lens];
     const distortedX = (u * rig.horizontalScale - matrix[0][2]) / matrix[0][0];
@@ -177,7 +195,8 @@
   }
 
   const VeoView = {rigFromCalibration, trackFromCalibration, rotationVectorAt, rotationMatrix, rigAt, pixelToRigRay,
-                   lensPointToPixel, pixelToGround, groundToPixel, fieldToApp, appToField};
+                   lensPointToPixel, pixelToGround, groundToPixel, fieldToApp, appToField,
+                   EQUIRECTANGULAR_UNITS, equirectangularDirection, directionToEquirectangular};
   root.VeoView = VeoView;
   if (typeof module !== 'undefined' && module.exports) module.exports = VeoView;
 })(typeof window !== 'undefined' ? window : globalThis);

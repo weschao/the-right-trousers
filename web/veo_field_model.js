@@ -60,6 +60,11 @@
             cameraMatrices: record.lens.camera_matrices, distortions: record.lens.distortions, lensToRig: record.lens.lens_to_rig};
   }
 
+  // any stitched, monoscopic 360 video: one centre and no distortion, so it needs no lens file at all
+  function equirectangularLens() {
+    return {kind: 'equirectangular', verticalMappingSource: 'none (equirectangular 360° video)'};
+  }
+
   function lensFromRecord(record) {
     return record.calibration_version !== undefined ? lensFromVeoFile(record) : lensFromCalibration(record);
   }
@@ -291,6 +296,7 @@
   // taken to hit the grass and each lens is asked for THAT point, which removes the 3 inch parallax on the
   // ground; otherwise the scene is taken to be far away. the fragment shader in the page does the same sums
   function sampleDirection(lens, direction, groundPlane) {
+    if (lens.kind === 'equirectangular') return [{lens: 0, ...VeoView.directionToEquirectangular(direction), weight: 1}];
     let point = null;
     if (groundPlane) {
       const descent = dot(groundPlane.down, direction);
@@ -369,17 +375,20 @@
             y: view.height / 2 + focal * (inView[1] / flat - Math.tan(view.pitch))};
   }
 
+  // a view of a full sphere (view.sphere) turns all the way round and its cylinder can show the whole horizon
   function clampView(view) {
     const limits = LIMITS[view.projection];
     if (!limits) throw Error(`Unknown projection ${view.projection}`);
-    return {...view, fieldOfView: Math.min(Math.max(view.fieldOfView, limits.minimum), limits.maximum),
-            yaw: Math.min(Math.max(view.yaw, -LIMITS.yaw), LIMITS.yaw),
+    const maximum = view.sphere && view.projection === 'wide' ? 2 * Math.PI : limits.maximum;
+    const yaw = view.sphere ? view.yaw - 2 * Math.PI * Math.round(view.yaw / (2 * Math.PI)) : Math.min(Math.max(view.yaw, -LIMITS.yaw), LIMITS.yaw);
+    return {...view, fieldOfView: Math.min(Math.max(view.fieldOfView, limits.minimum), maximum), yaw,
             pitch: Math.min(Math.max(view.pitch, LIMITS.pitchUp), LIMITS.pitchDown)};
   }
 
-  // the whole capture in one picture: both lenses side to side, the field's depth top to bottom
-  function wholeView(width, height) {
-    return clampView({projection: 'wide', yaw: 0, pitch: 17 * Math.PI / 180, fieldOfView: 200 * Math.PI / 180, width, height});
+  // the whole capture in one picture: both lenses side to side, the field's depth top to bottom; for a 360
+  // video, the whole horizon, since which way the field lies in it is not known until the cones are placed
+  function wholeView(width, height, sphere = false) {
+    return clampView({projection: 'wide', yaw: 0, pitch: 17 * Math.PI / 180, fieldOfView: (sphere ? 360 : 200) * Math.PI / 180, width, height, sphere});
   }
 
   // turn the view so that `direction` is drawn at (screenX, screenY); the zoom is left alone
@@ -465,7 +474,7 @@
   const bookmarkletSource = () => `javascript:(${collectVeoLinks.toString()})()`;
 
   const VeoField = {CONE_NAMES, FEATHER_PIXELS, MAXIMUM_RADIUS_SQUARED, MINIMUM_DEPTH_FRACTION, VEO_ROW_PACKING, LIMITS,
-                    lensFromVeoFile, lensFromCalibration, lensFromRecord, checkField, conePositions, fieldLines, fitRayHomography,
+                    lensFromVeoFile, lensFromCalibration, lensFromRecord, equirectangularLens, checkField, conePositions, fieldLines, fitRayHomography,
                     directionToField, describeHomography, driftFromRecord, turnAt, fitField, homographyAt, pixelToField,
                     fieldToDirection, groundPlaneAt, sampleDirection, pixelToViewDirection, focalLength, viewRotation,
                     screenToDirection, directionToScreen, clampView, wholeView, aimAt, zoomAbout, panBy, withProjection,
