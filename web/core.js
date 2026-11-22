@@ -171,6 +171,7 @@ export function statsFor(teams,games,huckYards=35){
 
 // Advanced per-game value metrics. These are derived from the event log so an
 // imported or future data source can produce the same numbers.
+// EDGE derivation: "EDGE-O" section of https://docs.google.com/document/d/1UUT4eR6MfVA0pCYSEvnW5VkRh7QPNJK5/edit (backup copy: https://docs.google.com/document/d/1GiX-TNeLSMv1uQrnk3cwfvSlex8zhI4A/edit).
 // EDGE constants, fitted 2026-11-22 on the 5 Mischief 2026 games that record both teams' throws against opponents rated above 1640 (Tower 9/26, Lotus 9/26 and 9/27, Polar Bears 9/13 and 9/27).
 // OSE = all goals / (all goals + all turnovers), both teams. A possession is worth goals + turnovers * OSE, split 75% to yardage and 25% to scoring:
 // EDGE_YARD_VALUE = 0.75 * value / (throw gain + catch gain, goal passes clamped to the goal line); EDGE_GOAL_VALUE = 0.25 * value / (goals + assists)
