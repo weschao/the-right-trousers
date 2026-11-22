@@ -1,5 +1,5 @@
 import test from 'node:test';import assert from 'node:assert/strict';import {readFile} from 'node:fs/promises';
-import {pointsOf} from '../web/core.js';import {FIELD,emptyData,event,mirrorGame,isBreak,pullMetrics,advancedStatsFor,UNGUARDED,UNGUARDED_VERSION,UNKNOWN_MATCHUP,applyUnguarded,clearBlankPlayerIds,recomputeBreaks,setPointDirection,passMetrics,passEdge,matchupBreakdown,matchupCoverage,pointMatchups,statsFor,gameState,mergeData,validateData,playersForGroup,lineSlots,teamRates,gamesForTeam,gamesFromEverySide,throwsPerPossession,scoringByCompletions,possessionsOf,linearRegression,goalRegression,moveEventLocation,deletePass,insertPassAfter} from '../web/core.js';import {readStattoZip,convertStatto} from '../web/statto.js';
+import {pointsOf} from '../web/core.js';import {FIELD,EDGE_YARD_VALUE,EDGE_GOAL_VALUE,OSE,PER_GAME_OSE_TEAM,gameScoringEfficiency,gameOse,emptyData,event,mirrorGame,isBreak,pullMetrics,advancedStatsFor,UNGUARDED,UNGUARDED_VERSION,UNKNOWN_MATCHUP,applyUnguarded,clearBlankPlayerIds,recomputeBreaks,setPointDirection,passMetrics,passEdge,matchupBreakdown,matchupCoverage,pointMatchups,statsFor,gameState,mergeData,validateData,playersForGroup,lineSlots,teamRates,gamesForTeam,gamesFromEverySide,throwsPerPossession,scoringByCompletions,possessionsOf,linearRegression,goalRegression,moveEventLocation,deletePass,insertPassAfter} from '../web/core.js';import {readStattoZip,convertStatto} from '../web/statto.js';
 const team={id:'t',name:'Team',players:Array.from({length:7},(_,i)=>({id:'p'+i,name:'Player '+i,number:String(i)}))};
 const make=()=>({id:'g',teamId:'t',opponent:'Other',opponents:[],field:FIELD,events:[]});
 const start=(g,starting='O',direction=1)=>g.events.push(event('point_start',{line:team.players.map(p=>p.id),starting,direction}));
@@ -53,7 +53,7 @@ test('substitutions do not rewrite the stored starting line',()=>{const g=make()
 test('EDGE allowed charges the marker with the throw value and the receiver defender with the catch value',()=>{const g=make();start(g,'D');pickup(g,'them',null);
  // opponent attacks -x, so moving from x=60 to x=40 gains 20 yd for them
  pass(g,{side:'them',throwerId:null,receiverId:null,from:{x:60,y:20},to:{x:40,y:20},markerId:'p0',receiverDefenderId:'p1'});
- const rows=Object.fromEntries(advancedStatsFor(g,team).rows.map(r=>[r.id,r]));assert.ok(Math.abs(rows.p0.throwEdgeAllowed-.14)<1e-9);assert.ok(Math.abs(rows.p1.receiveEdgeAllowed-.14)<1e-9);assert.ok(Math.abs(rows.p1.edgeAllowed-.14)<1e-9);assert.equal(rows.p2.edgeAllowed,0);});
+ const rows=Object.fromEntries(advancedStatsFor(g,team).rows.map(r=>[r.id,r]));assert.ok(Math.abs(rows.p0.throwEdgeAllowed-20*EDGE_YARD_VALUE)<1e-9);assert.ok(Math.abs(rows.p1.receiveEdgeAllowed-20*EDGE_YARD_VALUE)<1e-9);assert.ok(Math.abs(rows.p1.edgeAllowed-20*EDGE_YARD_VALUE)<1e-9);assert.equal(rows.p2.edgeAllowed,0);});
 test('turnovers cost oSE and incomplete throws earn no yards',()=>{const g=make();start(g);pickup(g,'us','p0');pass(g,{throwerId:'p0',receiverId:'p1',from:{x:30,y:20},to:{x:60,y:20},outcome:'drop'});pickup(g,'us','p2');pass(g,{throwerId:'p2',receiverId:null,from:{x:30,y:20},to:{x:60,y:20},outcome:'throwaway'});pickup(g,'them',null);pass(g,{side:'them',throwerId:null,receiverId:null,from:{x:60,y:20},to:{x:40,y:20},outcome:'drop',markerId:'p3',receiverDefenderId:'p4'});
  const rows=Object.fromEntries(advancedStatsFor(g,team,.5).rows.map(r=>[r.id,r]));assert.equal(rows.p0.throwingEdge,0);assert.equal(rows.p1.receivingEdge,-.5);assert.equal(rows.p2.throwingEdge,-.5);assert.equal(rows.p3.throwEdgeAllowed,0);assert.equal(rows.p4.receiveEdgeAllowed,-.5);});
 test('matchup breakdown groups offense by defender and defense by the guarded player',()=>{const g=make();start(g);pickup(g,'us','p0');
@@ -62,8 +62,8 @@ test('matchup breakdown groups offense by defender and defense by the guarded pl
  pickup(g,'them',null);pass(g,{side:'them',throwerId:'o3',receiverId:'o4',from:{x:35,y:30},to:{x:25,y:30},markerId:'p0',receiverDefenderId:'p1'});
  pass(g,{side:'them',throwerId:'o4',receiverId:'o3',from:{x:25,y:30},to:{x:20,y:30},outcome:'block',markerId:'p2',receiverDefenderId:'p0',blockerId:'p0'});
  const {offense,defense}=matchupBreakdown(g,'p0','us',.5),byOpponent=rows=>Object.fromEntries(rows.map(row=>[row.opponentId,row]));
- assert.equal(byOpponent(offense).o1.throws,1);assert.equal(byOpponent(offense).o1.throwGain,10);assert.equal(byOpponent(offense).o1.drops,1);assert.ok(Math.abs(byOpponent(offense).o1.edge-(.07-.5))<1e-9);
- assert.equal(byOpponent(defense).o3.throwsMarked,1);assert.equal(byOpponent(defense).o3.throwGainAllowed,10);assert.equal(byOpponent(defense).o3.targets,1);assert.equal(byOpponent(defense).o3.blocks,1);assert.equal(byOpponent(offense).o1.points,1);assert.ok(Math.abs(byOpponent(offense).o1.edgePerPoint-(.07-.5))<1e-9);assert.equal(byOpponent(defense).o3.throwaways,0);});
+ assert.equal(byOpponent(offense).o1.throws,1);assert.equal(byOpponent(offense).o1.throwGain,10);assert.equal(byOpponent(offense).o1.drops,1);assert.ok(Math.abs(byOpponent(offense).o1.edge-(10*EDGE_YARD_VALUE-.5))<1e-9);
+ assert.equal(byOpponent(defense).o3.throwsMarked,1);assert.equal(byOpponent(defense).o3.throwGainAllowed,10);assert.equal(byOpponent(defense).o3.targets,1);assert.equal(byOpponent(defense).o3.blocks,1);assert.equal(byOpponent(offense).o1.points,1);assert.ok(Math.abs(byOpponent(offense).o1.edgePerPoint-(10*EDGE_YARD_VALUE-.5))<1e-9);assert.equal(byOpponent(defense).o3.throwaways,0);});
 
 test('matchups: coverage counts O and D points against assigned ones, and an assignment with no passes still shows in the breakdown',()=>{
  const g=make();g.opponents=[{id:'opp0',name:'Opp 0',number:'0'},{id:'opp1',name:'Opp 1',number:'1'}];
@@ -76,10 +76,10 @@ test('matchups: coverage counts O and D points against assigned ones, and an ass
  assert.deepEqual(coverage.get('p1'),{offensePoints:2,offenseAssigned:1,defensePoints:1,defenseAssigned:1});
  assert.deepEqual(coverage.get('opp0'),{offensePoints:1,offenseAssigned:1,defensePoints:2,defenseAssigned:2});assert.deepEqual(coverage.get('opp1'),{offensePoints:1,offenseAssigned:0,defensePoints:2,defenseAssigned:0});
  assert.deepEqual(matchupCoverage(g).get('p0').offenseMissing,[2]);assert.deepEqual(matchupCoverage(g).get('p0').defenseMissing,[2]);
- const {offense,defense}=matchupBreakdown(g,'p0','us',.56);
+ const {offense,defense}=matchupBreakdown(g,'p0','us',OSE);
  assert.equal(offense.find(row=>row.opponentId==='opp0').points,1);assert.equal(offense.find(row=>row.opponentId==='opp0').throws,0);
- assert.equal(defense.find(row=>row.opponentId==='opp0'),undefined);assert.equal(matchupBreakdown(g,'p1','us',.56).defense.find(row=>row.opponentId==='opp0').points,1);
- const mirrored=matchupBreakdown(mirrorGame(g),'opp0','us',.56);assert.equal(mirrored.defense.find(row=>row.opponentId==='p0').points,1);
+ assert.equal(defense.find(row=>row.opponentId==='opp0'),undefined);assert.equal(matchupBreakdown(g,'p1','us',OSE).defense.find(row=>row.opponentId==='opp0').points,1);
+ const mirrored=matchupBreakdown(mirrorGame(g),'opp0','us',OSE);assert.equal(mirrored.defense.find(row=>row.opponentId==='p0').points,1);
 });
 test('matchups: explicit list wins, [id,null] suppresses a recorded marker',()=>{
  const g=make();g.opponents=[{id:'opp0',name:'Opp 0',number:'0'},{id:'opp1',name:'Opp 1',number:'1'}];
@@ -97,7 +97,7 @@ test('unguarded: unmarked first throws and the throws that follow an unguarded m
  assert.deepEqual(g.events.filter(e=>e.type==='pass').map(e=>e.opponentReceiverDefenderId),[UNGUARDED,UNGUARDED,undefined,undefined]);
  assert.equal(applyUnguarded(g),false);
  assert.equal(statsFor([team],[g]).some(row=>row.id===UNGUARDED),false);
- const {offense}=matchupBreakdown(g,'p0','us',.56);assert.equal(offense.find(row=>row.opponentId===UNGUARDED).throws,1);
+ const {offense}=matchupBreakdown(g,'p0','us',OSE);assert.equal(offense.find(row=>row.opponentId===UNGUARDED).throws,1);
 });
 test('unguarded: games without a known defending roster are left alone',()=>{
  const g=make();start(g);pickup(g,'us','p0');pass(g,{});
@@ -123,7 +123,7 @@ test('unknown matchup: counts as assigned, lands in the Unknown row with its poi
  g.events.push(event('point_start',{line:['p0'],opponentLine:['opp0'],starting:'O',direction:1,matchups:[['p0',UNKNOWN_MATCHUP]]}));pickup(g,'us','p0');pass(g,{outcome:'goal'});
  assert.deepEqual(pointMatchups(pointsOf(g)[1]),[['p0',UNKNOWN_MATCHUP]]);
  assert.deepEqual(matchupCoverage(g).get('p0').offenseMissing,[]);
- const unknown=matchupBreakdown(g,'p0','us',.56).offense.find(row=>row.opponentId===null);
+ const unknown=matchupBreakdown(g,'p0','us',OSE).offense.find(row=>row.opponentId===null);
  assert.deepEqual(unknown.pointNumbers,[2]);
 });
 
@@ -152,7 +152,7 @@ test('an unattributed goal ends the point and removes it from throws per possess
  assert.deepEqual(throwsPerPossession([extra]),throwsPerPossession([base]));
  const rowsOf=g=>Object.fromEntries(advancedStatsFor(g,team).rows.map(r=>[r.id,r]));
  for(const id of ['p0','p1','p2']){assert.equal(rowsOf(extra)[id].totalEdge,rowsOf(base)[id].totalEdge);assert.equal(rowsOf(extra)[id].opportunities,rowsOf(base)[id].opportunities);}
- const edgeOf=g=>matchupBreakdown(g,'p1','us',.56).offense.reduce((total,row)=>total+row.edge,0);
+ const edgeOf=g=>matchupBreakdown(g,'p1','us',OSE).offense.reduce((total,row)=>total+row.edge,0);
  assert.equal(edgeOf(extra),edgeOf(base));
  validateData({...emptyData(),teams:[team],games:[extra]});
 });
@@ -235,9 +235,9 @@ test('editing attack direction keeps coordinates fixed and recalculates gains fo
 test('goal EDGE stops at the front goal line for both teams and attack directions',()=>{
  for(const field of [FIELD,{length:100,width:37,endzone:18}])for(const direction of [1,-1])for(const side of ['us','them']){
   const attack=direction*(side==='them'?-1:1),goalLine=attack===1?field.length-field.endzone:field.endzone,from={x:goalLine-attack*15,y:10},to={x:goalLine+attack*8,y:25},e={side,outcome:'goal',from,to},before=structuredClone(e),point={direction};
-  const expected=15*.007+.18,result=passEdge(e,point,.56,field);
+  const expected=15*EDGE_YARD_VALUE+EDGE_GOAL_VALUE,result=passEdge(e,point,OSE,field);
   assert.ok(Math.abs(result.throwValue-expected)<1e-12);assert.equal(result.receiveValue,result.throwValue);assert.deepEqual(e,before);assert.equal(passMetrics(e,point).gain,23);
-  assert.ok(Math.abs(passEdge({...e,outcome:'complete'},point,.56,field).throwValue-23*.007)<1e-12);
+  assert.ok(Math.abs(passEdge({...e,outcome:'complete'},point,OSE,field).throwValue-23*EDGE_YARD_VALUE)<1e-12);
  }
 });
 test('goal-line EDGE flows through secondary, total, LEDGE, defense, and matchup values',()=>{
@@ -245,11 +245,11 @@ test('goal-line EDGE flows through secondary, total, LEDGE, defense, and matchup
  pass(g,{throwerId:'p0',receiverId:'p1',from:{x:25,y:20},to:{x:40,y:20}});pass(g,{throwerId:'p1',receiverId:'p2',from:{x:40,y:20},to:{x:65,y:20}});pass(g,{throwerId:'p2',receiverId:'p3',from:{x:65,y:20},to:{x:95,y:30},outcome:'goal',opponentMarkerId:'o0',opponentReceiverDefenderId:'o1'});
  const before=structuredClone(g),atLine=structuredClone(g);atLine.events.at(-1).to.x=82;
  const edgeKeys=['throwingEdge','receivingEdge','secondaryThrowingEdge','totalEdge','totalEdgePerPoint','totalEdgePerTouch','lateralEdge','ledge','ledgePerPoint','throwEdgeAllowed','receiveEdgeAllowed','edgeAllowed','edgeAllowedPerPoint'];
- const values=(game,t)=>advancedStatsFor(game,t,.56,.3,.1,true).rows.map(row=>[row.id,...edgeKeys.map(key=>row[key])]);
+ const values=(game,t)=>advancedStatsFor(game,t,OSE,.3,.1,true).rows.map(row=>[row.id,...edgeKeys.map(key=>row[key])]);
  assert.deepEqual(values(g,team),values(atLine,team));const opponents={id:'opponents',players:g.opponents};assert.deepEqual(values(mirrorGame(g),opponents),values(mirrorGame(atLine),opponents));
- const rows=Object.fromEntries(advancedStatsFor(g,team,.56,.3,.1,true).rows.map(row=>[row.id,row])),goalValue=17*.007+.18;
+ const rows=Object.fromEntries(advancedStatsFor(g,team,OSE,.3,.1,true).rows.map(row=>[row.id,row])),goalValue=17*EDGE_YARD_VALUE+EDGE_GOAL_VALUE;
  assert.ok(Math.abs(rows.p2.throwingEdge-goalValue)<1e-12);assert.ok(Math.abs(rows.p3.receivingEdge-goalValue)<1e-12);assert.ok(Math.abs(rows.p1.secondaryThrowingEdge-goalValue*2*.3)<1e-12);assert.equal(rows.p3.lateralEdge,.02);assert.equal(rows.p2.throwGain,30);
- for(const [game,player,side,key] of [[g,'p2','us','edge'],[g,'p3','us','edge'],[g,'o0','them','edgeAllowed'],[g,'o1','them','edgeAllowed']]){const result=matchupBreakdown(game,player,side,.56),row=(side==='us'?result.offense:result.defense).find(row=>Math.abs(row[key]-goalValue)<1e-12);assert.ok(row);}
+ for(const [game,player,side,key] of [[g,'p2','us','edge'],[g,'p3','us','edge'],[g,'o0','them','edgeAllowed'],[g,'o1','them','edgeAllowed']]){const result=matchupBreakdown(game,player,side,OSE),row=(side==='us'?result.offense:result.defense).find(row=>Math.abs(row[key]-goalValue)<1e-12);assert.ok(row);}
  assert.deepEqual(g,before);
 });
 test('gain per throw and catch uses combined totals, signed forward gain, goals, and empty denominators',()=>{
@@ -278,3 +278,11 @@ test('adding a pass to the next thrower moves that throw instead of adding a sec
 test('adding a pass at the end of a possession adds only one pass, and only after a catch',()=>{const g=make();start(g);pickup(g,'us','p0',{x:25,y:20});pass(g,{from:{x:25,y:20},to:{x:28,y:24}});const {added}=insertPassAfter(g,g.events[2].id,{x:35,y:10},'p3');assert.equal(added.length,1);assert.equal(gameState(g).holder,'p3');pass(g,{throwerId:'p3',outcome:'throwaway'});assert.throws(()=>insertPassAfter(g,g.events.at(-1).id,{x:1,y:1},'p4'),/not a completed pass/);});
 test('lineAtEvent applies only the substitutions before the event',async()=>{const {lineAtEvent}=await import('../web/core.js');const g=make();start(g);pickup(g,'us','p0');pass(g,{});g.events.push(event('substitution',{side:'us',outId:'p1',inId:'p9'}));pass(g,{throwerId:'p9',receiverId:'p2'});const point=pointsOf(g)[0],[pickupEvent,firstPass,,secondPass]=point.events;assert.ok(lineAtEvent(g,point,'us',firstPass.id).includes('p1'));assert.ok(!lineAtEvent(g,point,'us',firstPass.id).includes('p9'));assert.deepEqual(lineAtEvent(g,point,'us',secondPass.id),['p0','p9','p2','p3','p4','p5','p6']);assert.deepEqual(lineAtEvent(g,point,'us'),lineAtEvent(g,point,'us',secondPass.id));assert.deepEqual(lineAtEvent(g,point,'them',pickupEvent.id),[]);});
 test('moving a goal outside the attacking end zone reopens the point',()=>{for(const [side,direction,goalX,lineX,fieldX] of [['us',1,100,90,89],['us',-1,10,20,21],['them',1,10,20,21],['them',-1,100,90,89]]){const g=make();start(g,'O',direction);pickup(g,side,'p0');pass(g,{side,receiverId:'p1',outcome:'goal',to:{x:goalX,y:20}});const goal=g.events.at(-1);moveEventLocation(g,goal.id,{x:lineX,y:20});assert.equal(goal.outcome,'goal');moveEventLocation(g,goal.id,{x:fieldX,y:20});assert.equal(goal.outcome,'complete');const state=gameState(g);assert.equal(state.active,true);assert.deepEqual(state.score,[0,0]);assert.equal(state.holder,'p1');assert.deepEqual(state.location,{x:fieldX,y:20});}});
+test('per-game oSE counts both teams\' goals and turnovers, and applies only to games involving the per-game team',()=>{const g=make();
+ start(g);pickup(g,'us','p0');pass(g,{outcome:'throwaway'});pickup(g,'them',null);pass(g,{side:'them',throwerId:null,receiverId:null,from:{x:60,y:20},to:{x:10,y:20},outcome:'goal'});
+ start(g);pickup(g,'us','p0');pass(g,{to:{x:95,y:20},outcome:'goal'});
+ start(g);pickup(g,'us','p0');g.events.push(event('turnover',{side:'us',reason:'unattributed',location:{x:40,y:20}}));pickup(g,'them',null);pass(g,{side:'them',throwerId:null,receiverId:null,outcome:'drop'});pickup(g,'us','p2');pass(g,{throwerId:'p2',to:{x:95,y:20},outcome:'goal'});
+ assert.equal(gameScoringEfficiency(g),3/6);assert.equal(gameScoringEfficiency(mirrorGame(g)),3/6);
+ const perGameTeam={...team,name:PER_GAME_OSE_TEAM},other={id:'o',name:'Other',players:[]};
+ assert.equal(gameOse(g,[perGameTeam,other]),.5);assert.equal(gameOse({...g,teamId:'o',opponentTeamId:'t'},[perGameTeam,other]),.5);assert.equal(gameOse(g,[team,other]),OSE);
+ const thrown=advancedStatsFor(g,team,gameOse(g,[perGameTeam])).rows.find(r=>r.id==='p0');assert.ok(Math.abs(thrown.throwingEdge-(FIELD.length-FIELD.endzone-25)*EDGE_YARD_VALUE-EDGE_GOAL_VALUE+.5)<1e-12);});

@@ -8,7 +8,7 @@ import {playerProjection} from '../web/player-projection.js';
 const key='edgeAllowedPerPointPlusMinusNoMarkedThrowaways'; // Keep saved column selections compatible.
 const source=await readFile(new URL('../web/app.js',import.meta.url),'utf8');
 const extract=(start,end)=>source.slice(source.indexOf(start),source.indexOf(end,source.indexOf(start)));
-const functions=[['function defenseEdgeComparisons','// rows past the first screenful'],['function pointAdvancedRows','function gameOse'],['function seasonMatchupTables','// inserts an empty point']].map(([a,b])=>extract(a,b)).join('\n');
+const functions=[['function defenseEdgeComparisons','// rows past the first screenful'],['function pointAdvancedRows','function pointScoreLabel'],['function seasonMatchupTables','// inserts an empty point']].map(([a,b])=>extract(a,b)).join('\n');
 const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-12,`${actual} != ${expected}`);
 function fixture(includeSecondary=false){
  const teams=[{id:'a',name:'Us',players:[{id:'a',name:'Defender'},{id:'b',name:'Other defender'}]},{id:'o',name:'Opponents',players:[{id:'x',name:'Opponent'},{id:'y',name:'Other opponent'}]}];
@@ -26,48 +26,48 @@ function fixture(includeSecondary=false){
  return {...core.emptyData(),teams,settings:{secondaryPreviousShare:.3,secondaryPreviousPreviousShare:.1,includeSecondaryInTotal:includeSecondary},games:[game('g1',[...point('p1',10,true,'throwaway'),...point('p2',20,false,'block')]),game('g2',[...point('p3',30,true,'stall'),...point('p4',40,false,'throwaway')])]};
 }
 function app(library){
- const settings=library.settings,captured=[],context=vm.createContext({...core,data:library,matchupBreakdownCache:new Map(),pointAdvancedCache:new Map(),minEappmOpportunities:null,secondaryEdgeSettings:()=>({previousShare:.3,previousPreviousShare:.1,includeInTotal:settings.includeSecondaryInTotal}),gameOse:()=>.56,relevantGames:()=>library.games.filter(g=>g.teamId==='a'),seasonAdvancedStats:()=>[{id:'a',totalEdgePerPoint:0}],OFFENSE_BREAKDOWN_HELP:'',DEFENSE_BREAKDOWN_HELP:'',SEASON_OFFENSE_BREAKDOWN_COLUMNS:[],DEFENSE_BREAKDOWN_COLUMNS:[],renderBreakdown:rows=>{captured.push(rows);return '';}});
+ const settings=library.settings,captured=[],context=vm.createContext({...core,data:library,gameOseCache:new Map(),coreGameOse:core.gameOse,matchupBreakdownCache:new Map(),pointAdvancedCache:new Map(),minEappmOpportunities:null,secondaryEdgeSettings:()=>({previousShare:.3,previousPreviousShare:.1,includeInTotal:settings.includeSecondaryInTotal}),relevantGames:()=>library.games.filter(g=>g.teamId==='a'),seasonAdvancedStats:()=>[{id:'a',totalEdgePerPoint:0}],OFFENSE_BREAKDOWN_HELP:'',DEFENSE_BREAKDOWN_HELP:'',SEASON_OFFENSE_BREAKDOWN_COLUMNS:[],DEFENSE_BREAKDOWN_COLUMNS:[],renderBreakdown:rows=>{captured.push(rows);return '';}});
  vm.runInContext(functions,context);return {context,captured,run:code=>vm.runInContext(code,context)};
 }
 for(const secondary of [false,true])test(`EAPpm xTA uses the same guarded matchup attribution as standard EAPpm (secondary ${secondary})`,()=>{
- const library=fixture(secondary),before=structuredClone(library),{run,captured}=app(library),factor=.014*(secondary?1.3:1);
+ const library=fixture(secondary),before=structuredClone(library),{run,captured}=app(library),factor=(2*core.EDGE_YARD_VALUE)*(secondary?1.3:1);
  // Each point: throwing + receiving gain, optional secondary completion credit, and a retained drop cost.
- const comparison=run("defenseEdgeComparisons(data.games[0],'a',.56)").find(row=>row.opponentId==='x');
- near(comparison.baselineEdgeNoThrowaways,factor*(20+30+40)-3*.56);
- near(comparison.edgeAllowedNoThrowaways,.007*10);
+ const comparison=run("defenseEdgeComparisons(data.games[0],'a',OSE)").find(row=>row.opponentId==='x');
+ near(comparison.baselineEdgeNoThrowaways,factor*(20+30+40)-3*core.OSE);
+ near(comparison.edgeAllowedNoThrowaways,core.EDGE_YARD_VALUE*10);
  assert.ok(comparison.baselineEdgeNoThrowaways>=comparison.baselineEdge);
  assert.ok(comparison[key]>=comparison.edgeAllowedPerPointPlusMinus);
  assert.equal(comparison.baselineOpportunities,3);assert.equal(comparison.points,1);
- near(comparison[key],factor*30-.56-.007*10);
+ near(comparison[key],factor*30-core.OSE-core.EDGE_YARD_VALUE*10);
  // Both guarded games must be excluded from the season baseline, and the baseline must not be added twice.
  run("seasonMatchupTables('a')");const season=captured[1].find(row=>row.opponentId==='x');
- near(season.baselineEdgeNoThrowaways,factor*(20+40)-2*.56);assert.equal(season.baselineOpportunities,2);assert.equal(season.points,2);
- near(season.edgeAllowedNoThrowaways,.007*(10+30));
- near(season[key],factor*30-.56-.007*20);
- near(run("totalDefenseEdgeComparison(data.games,'a',data.teams[0]).noMarkedThrowaways"),(factor*30-.56-.007*20)*2);
- const projected=playerProjection(library,'a','a').matchups.defense.find(row=>row.opponentId==='x');near(projected[key],factor*30-.56-.007*20);
- const selected=playerProjection(library,'a','a',{gameIds:['g1']}).matchups.defense.find(row=>row.opponentId==='x');near(selected[key],factor*30-.56-.007*10);
+ near(season.baselineEdgeNoThrowaways,factor*(20+40)-2*core.OSE);assert.equal(season.baselineOpportunities,2);assert.equal(season.points,2);
+ near(season.edgeAllowedNoThrowaways,core.EDGE_YARD_VALUE*(10+30));
+ near(season[key],factor*30-core.OSE-core.EDGE_YARD_VALUE*20);
+ near(run("totalDefenseEdgeComparison(data.games,'a',data.teams[0]).noMarkedThrowaways"),(factor*30-core.OSE-core.EDGE_YARD_VALUE*20)*2);
+ const projected=playerProjection(library,'a','a').matchups.defense.find(row=>row.opponentId==='x');near(projected[key],factor*30-core.OSE-core.EDGE_YARD_VALUE*20);
+ const selected=playerProjection(library,'a','a',{gameIds:['g1']}).matchups.defense.find(row=>row.opponentId==='x');near(selected[key],factor*30-core.OSE-core.EDGE_YARD_VALUE*10);
  run('minEappmOpportunities=3');assert.equal(run("totalDefenseEdgeComparison(data.games,'a',data.teams[0]).noMarkedThrowaways"),0);
  assert.deepEqual(library,before);
 });
 test('xTA baseline includes games recorded from the opponent’s own side',()=>{
  const library=fixture(),own=core.mirrorGame(library.games[1]);own.id='opponent-own';own.teamId='o';own.opponentTeamId='a';own.opponents=library.teams[0].players;own.opponent='Us';library.games=[library.games[0],own];
- const {run}=app(library),row=run("defenseEdgeComparisons(data.games[0],'a',.56)").find(row=>row.opponentId==='x');
- near(row[key],.014*30-.56-.007*10);near(playerProjection(library,'a','a',{gameIds:['g1']}).matchups.defense.find(row=>row.opponentId==='x')[key],row[key]);
+ const {run}=app(library),row=run("defenseEdgeComparisons(data.games[0],'a',OSE)").find(row=>row.opponentId==='x');
+ near(row[key],(2*core.EDGE_YARD_VALUE)*30-core.OSE-core.EDGE_YARD_VALUE*10);near(playerProjection(library,'a','a',{gameIds:['g1']}).matchups.defense.find(row=>row.opponentId==='x')[key],row[key]);
 });
 test('xTA has no comparison without unguarded offensive opportunities',()=>{
  const library=fixture();library.games=[{...library.games[0],events:library.games[0].events.slice(0,9)}];
- const {run}=app(library),row=run("defenseEdgeComparisons(data.games[0],'a',.56)").find(row=>row.opponentId==='x');
+ const {run}=app(library),row=run("defenseEdgeComparisons(data.games[0],'a',OSE)").find(row=>row.opponentId==='x');
  assert.equal(row[key],null);assert.equal(playerProjection(library,'a','a').matchups.defense.find(row=>row.opponentId==='x')[key],null);
 });
 
-test('Kyle–Crawford keeps the 0.090866 matchup EDGE instead of Crawford’s 0.378251 full-point EDGE',async()=>{
+test('Kyle–Crawford keeps the 13.0 yd matchup EDGE instead of Crawford’s 54.0 yd full-point EDGE',async()=>{
  const library=JSON.parse(await readFile(new URL('./fixtures/polar-bears-2026-10-06.json',import.meta.url),'utf8'));
  const team=library.teams.find(t=>t.name==='Mischief 2026'),kyle=team.players.find(p=>p.name==='Kyle'),crawford=library.games[0].opponents.find(p=>p.name==='Crawford'),{run}=app(library);
- const row=run(`defenseEdgeComparisons(data.games[0],${JSON.stringify(kyle.id)},.56)`).find(row=>row.opponentId===crawford.id);
- assert.equal(row.points,1);near(row.edgeAllowed,.09086589813232422);near(row.edgeAllowedNoThrowaways,row.edgeAllowed);
- const pointRows=core.pointEdgeRows(core.mirrorGame(library.games[0]),[crawford.id],.56),point=pointRows[row.pointNumbers[0]-1].get(crawford.id);
- near(point.throwingEdge+point.receivingEdge,.3782510204315186);
+ const row=run(`defenseEdgeComparisons(data.games[0],${JSON.stringify(kyle.id)},OSE)`).find(row=>row.opponentId===crawford.id);
+ assert.equal(row.points,1);near(row.edgeAllowed,12.980842590332031*core.EDGE_YARD_VALUE);near(row.edgeAllowedNoThrowaways,row.edgeAllowed);
+ const pointRows=core.pointEdgeRows(core.mirrorGame(library.games[0]),[crawford.id],core.OSE),point=pointRows[row.pointNumbers[0]-1].get(crawford.id);
+ near(point.throwingEdge+point.receivingEdge,54.035860061645515*core.EDGE_YARD_VALUE);
  assert.ok(row.baselineEdgeNoThrowaways>=row.baselineEdge);
  near(row[key]-row.edgeAllowedPerPointPlusMinus,(row.baselineEdgeNoThrowaways-row.baselineEdge)/row.baselineOpportunities);
  const projected=playerProjection(library,team.id,kyle.id).matchups.defense.find(row=>row.opponentId===crawford.id);
@@ -81,12 +81,12 @@ test('xTA removes marked throwaways, stalls and blocks, retaining receiver drops
   game.events.find(e=>e.type==='pass'&&e.outcome==='throwaway').markerId='a';
   game.events.find(e=>e.type==='pass'&&e.outcome==='throwaway').outcome=outcome;
   game.events.find(e=>e.type==='pass'&&e.outcome==='drop').receiverDefenderId='a';
-  const row=core.matchupBreakdown(game,'a','us',.56).defense.find(r=>r.opponentId==='x');
-  near(row.edgeAllowed,.007*10-2*.56);near(row.edgeAllowedNoThrowaways,.007*10-.56);
-  const mirrored=core.matchupBreakdown(core.mirrorGame(game),'a','them',.56).defense.find(r=>r.opponentId==='x');
+  const row=core.matchupBreakdown(game,'a','us',core.OSE).defense.find(r=>r.opponentId==='x');
+  near(row.edgeAllowed,core.EDGE_YARD_VALUE*10-2*core.OSE);near(row.edgeAllowedNoThrowaways,core.EDGE_YARD_VALUE*10-core.OSE);
+  const mirrored=core.matchupBreakdown(core.mirrorGame(game),'a','them',core.OSE).defense.find(r=>r.opponentId==='x');
   near(mirrored.edgeAllowedNoThrowaways,row.edgeAllowedNoThrowaways);
   game.events.splice(8,0,{id:'unattributed',type:'unattributed_goal',side:'us'});
-  const excluded=core.matchupBreakdown(game,'a','us',.56).defense.find(r=>r.opponentId==='x');
+  const excluded=core.matchupBreakdown(game,'a','us',core.OSE).defense.find(r=>r.opponentId==='x');
   assert.equal(excluded.edgeAllowedNoThrowaways,0);
  }
 });

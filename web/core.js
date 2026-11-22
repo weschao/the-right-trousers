@@ -171,15 +171,22 @@ export function statsFor(teams,games,huckYards=35){
 
 // Advanced per-game value metrics. These are derived from the event log so an
 // imported or future data source can produce the same numbers.
-export function offensiveScoringEfficiency(games,teamId){
- let goals=0,possessions=0;
- for(const game of games.filter(g=>g.teamId===teamId))for(const point of pointsOf(game)){
-  if(point.starting==='O')possessions++;
-  if(point.winner==='them')goals++;
-  for(const e of point.events)if(e.side==='us'&&((e.type==='turnover')||(e.type==='pass'&&!['complete','goal'].includes(e.outcome))))possessions++;
+// EDGE constants, fitted 2026-11-22 on the 5 Mischief 2026 games that record both teams' throws against opponents rated above 1640 (Tower 9/26, Lotus 9/26 and 9/27, Polar Bears 9/13 and 9/27).
+// OSE = all goals / (all goals + all turnovers), both teams. A possession is worth goals + turnovers * OSE, split 75% to yardage and 25% to scoring:
+// EDGE_YARD_VALUE = 0.75 * value / (throw gain + catch gain, goal passes clamped to the goal line); EDGE_GOAL_VALUE = 0.25 * value / (goals + assists)
+export const OSE=.532,EDGE_YARD_VALUE=.0071,EDGE_GOAL_VALUE=.185;
+// games involving this team use their own oSE instead of OSE
+export const PER_GAME_OSE_TEAM='Mischief 2026';
+// one game's oSE: all goals / (all goals + all turnovers), both teams, so a game and its mirror agree
+export function gameScoringEfficiency(game){
+ let goals=0,turnovers=0;
+ for(const point of pointsOf(game)){
+  if(point.winner)goals++;
+  for(const e of point.events)if(e.type==='turnover'||(e.type==='pass'&&!['complete','goal'].includes(e.outcome)))turnovers++;
  }
- return possessions?goals/possessions:0;
+ return goals/(goals+turnovers);
 }
+export function gameOse(game,teams){const team=teams.find(t=>t.name===PER_GAME_OSE_TEAM);return team&&(game.teamId===team.id||game.opponentTeamId===team.id)?gameScoringEfficiency(game):OSE;}
 // Season/game-library summary rates. Keeping this event-derived makes the
 // dashboard usable with imported games and future data sources alike.
 // finished possessions of the given side; a stall ends a possession but is not a throw. unfinished possessions are ignored.
@@ -276,7 +283,7 @@ export function teamRates(games,huckYards=35){
 // LEDGE adds this much per absolute lateral yard of a completed throw, credited to both thrower and receiver
 export const LATERAL_EDGE_PER_YARD=.002;
 // EDGE values goal catches at the front goal line; recorded locations and ordinary yardage stay unchanged.
-export function passEdge(e,point,ose,field=FIELD){const attack=(point.direction||1)*(e.side==='them'?-1:1),edgePass=e.outcome==='goal'&&e.to?{...e,to:{...e.to,x:attack===1?field.length-field.endzone:field.endzone}}:e,complete=['complete','goal'].includes(e.outcome),gainValue=complete?passMetrics(edgePass,point).gain*.007+(e.outcome==='goal'?.18:0):0;return {complete,throwValue:gainValue-(['throwaway','block','stall'].includes(e.outcome)?ose:0),receiveValue:gainValue-(e.outcome==='drop'?ose:0)};}
+export function passEdge(e,point,ose,field=FIELD){const attack=(point.direction||1)*(e.side==='them'?-1:1),edgePass=e.outcome==='goal'&&e.to?{...e,to:{...e.to,x:attack===1?field.length-field.endzone:field.endzone}}:e,complete=['complete','goal'].includes(e.outcome),gainValue=complete?passMetrics(edgePass,point).gain*EDGE_YARD_VALUE+(e.outcome==='goal'?EDGE_GOAL_VALUE:0):0;return {complete,throwValue:gainValue-(['throwaway','block','stall'].includes(e.outcome)?ose:0),receiveValue:gainValue-(e.outcome==='drop'?ose:0)};}
 // a side is on offense in a point if it started on O or got the disc back, and on defense if it started on D or lost the disc
 export function sideRoles(point,side){
  const startsOnOffense=(point.starting==='O')===(side==='us'),lostDisc=(e,lostSide)=>e.side===lostSide&&(e.type==='turnover'||(e.type==='pass'&&!['complete','goal'].includes(e.outcome)));
@@ -399,7 +406,7 @@ function creditPointEdges(p,ose,field,previousShare,previousPreviousShare,add){
   }
 }
 // advancedStatsFor's throwing, receiving and secondary EDGE (also without throwaway costs) and opportunities for each point on its own (pointsOf order), for the given players; these add up point by point, so any set of points can be summed without rerunning the game
-export function pointEdgeRows(game,playerIds,ose=.56,previousShare=.3,previousPreviousShare=.1){
+export function pointEdgeRows(game,playerIds,ose=OSE,previousShare=.3,previousPreviousShare=.1){
  const tracked=new Set(playerIds);
  return pointsOf(game).map(p=>{
   const rows=new Map();if(pointExcluded(p))return rows;
@@ -412,7 +419,7 @@ export function pointEdgeRows(game,playerIds,ose=.56,previousShare=.3,previousPr
 const POINT_EDGE_KEYS={throwingEdge:1,receivingEdge:1,secondaryThrowingEdge:1};
 // our team had the disc at some point in this point (started on O, picked it up, or the opponent gave it away)
 function pointHasOpportunity(p){if(p.starting==='O')return true;for(const e of p.events)if((e.type==='possession_start'&&e.side==='us')||(e.side==='them'&&((e.type==='pass'&&!['complete','goal'].includes(e.outcome))||e.type==='turnover')))return true;return false;}
-export function advancedStatsFor(game,team,ose=.56,previousShare=.3,previousPreviousShare=.1,includeSecondaryInTotal=false,huckYards=35){
+export function advancedStatsFor(game,team,ose=OSE,previousShare=.3,previousPreviousShare=.1,includeSecondaryInTotal=false,huckYards=35){
  const base=statsFor([team],[game],huckYards),rows=new Map(base.map(row=>[row.id,{...row,plusMinus:row.goals+row.assists+row.blocks-row.throwaways-row.drops,throwingEdge:0,receivingEdge:0,secondaryThrowingEdge:0,totalEdge:0,totalEdgePerPoint:0,totalEdgePerTouch:0,lateralEdge:0,ledge:0,ledgePerPoint:0,throwEdgeAllowed:0,receiveEdgeAllowed:0,edgeAllowed:0,edgeAllowedPerPoint:0,opponentScoredRate:0,opponentScoredRateFromD:0,holdRate:null}]));
  const pointList=pointsOf(game);
  const excludedIds=new Set(pointList.filter(pointExcluded).flatMap(p=>[p.id,...p.events.map(e=>e.id)]));

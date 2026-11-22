@@ -1,4 +1,4 @@
-import {gamesForTeam,advancedStatsFor,offensiveScoringEfficiency,matchupBreakdown,gameState,UNGUARDED,pointEdgeRows,mirrorGame} from './core.js';
+import {gamesForTeam,advancedStatsFor,gameOse,matchupBreakdown,gameState,UNGUARDED,pointEdgeRows,mirrorGame} from './core.js';
 import {playerOccurrences,connectionStats} from './player-detail.js';
 import {eventVideoLink,pointVideos,importedPointTimestamps,timestampSeconds,videoSource} from './video.js';
 
@@ -8,7 +8,7 @@ export function playerProjection(library,teamId,playerId,{gameIds=[],huckYards=3
  const team=library.teams.find(t=>t.id===teamId),player=team?.players.find(p=>p.id===playerId);
  if(!player)throw new Error('Player unavailable');
  const all=gamesForTeam(library,teamId),chosen=new Set(gameIds),games=chosen.size?all.filter(g=>chosen.has(g.id)):all,settings=library.settings||{};
- const ose=g=>g.settings?.ose??(team.name==='Mischief 2026'?offensiveScoringEfficiency(all,teamId):.56);
+ const ose=g=>gameOse(g,library.teams);
  const summary=gs=>{const found=playerOccurrences(gs,playerId,huckYards),result={};for(const [key,rows] of Object.entries(found))result[key]=rows.length;
   result.huckCompletions=found.hucks.filter(r=>r.detail.note==='Completed').length;
   let edge=0,opportunities=0;for(const g of gs){const row=advancedStatsFor(g,team,ose(g),settings.secondaryPreviousShare??.3,settings.secondaryPreviousPreviousShare??.1,settings.includeSecondaryInTotal??false,huckYards).rows.find(r=>r.id===playerId);if(row){edge+=row.totalEdge;opportunities+=row.opportunities;}}
@@ -21,8 +21,8 @@ export function playerProjection(library,teamId,playerId,{gameIds=[],huckYards=3
   if(!row.opponentId||row.opponentId===UNGUARDED)return {...row,baselineEdge:0,baselineOpportunities:0,baselineEdgeNoThrowaways:0};
   const opponentTeam=library.teams.find(t=>t.players.some(p=>p.id===row.opponentId)),others=library.games.filter(game=>game.id!==g.id&&(game.teamId===opponentTeam?.id||game.opponents?.some(p=>p.id===row.opponentId)));
   let baselineEdge=0,baselineOpportunities=0,baselineEdgeNoThrowaways=0;
-  for(const game of [g,...others]){const mirrored=game===g||game.teamId!==opponentTeam?.id,roster=game===g?g.opponents:mirrored?game.opponents:opponentTeam.players,gameOse=game===g?ose(g):game.settings?.ose??(opponentTeam?.name==='Mischief 2026'?offensiveScoringEfficiency(gamesForTeam(library,opponentTeam.id),opponentTeam.id):.56),key=JSON.stringify([game.id,mirrored,gameOse]);
-   if(!pointCache.has(key))pointCache.set(key,pointEdgeRows(mirrored?mirrorGame(game):game,(roster||[]).map(p=>p.id),gameOse,settings.secondaryPreviousShare??.3,settings.secondaryPreviousPreviousShare??.1));
+  for(const game of [g,...others]){const mirrored=game===g||game.teamId!==opponentTeam?.id,roster=game===g?g.opponents:mirrored?game.opponents:opponentTeam.players,key=JSON.stringify([game.id,mirrored]);
+   if(!pointCache.has(key))pointCache.set(key,pointEdgeRows(mirrored?mirrorGame(game):game,(roster||[]).map(p=>p.id),ose(game),settings.secondaryPreviousShare??.3,settings.secondaryPreviousPreviousShare??.1));
    const guarded=new Set(excluded.get(row.opponentId)?.get(game.id)||(game===g?row.pointNumbers:[]));
    pointCache.get(key).forEach((byPlayer,index)=>{const r=byPlayer.get(row.opponentId);if(guarded.has(index+1)||!r)return;const noThrowaways=r.throwingEdgeNoThrowaways+r.receivingEdge+(settings.includeSecondaryInTotal?r.secondaryThrowingEdgeNoThrowaways:0);baselineEdge+=r.throwingEdge+r.receivingEdge+(settings.includeSecondaryInTotal?r.secondaryThrowingEdge:0);baselineEdgeNoThrowaways+=noThrowaways;baselineOpportunities+=r.opportunities;});
   }
