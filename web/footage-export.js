@@ -97,6 +97,8 @@ export function createFootageRenderer({vertexShader,fragmentShader,lens,geometry
   gl.bindTexture(gl.TEXTURE_2D,texture);
   for(const p of [gl.TEXTURE_WRAP_S,gl.TEXTURE_WRAP_T])gl.texParameteri(gl.TEXTURE_2D,p,gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameterf(gl.TEXTURE_2D,gl.TEXTURE_MAX_LOD,3);
+  // as in the clicker: sample along the squeeze, so squeezed parts of the sphere are not blurred both ways
+  const anisotropic=gl.getExtension('EXT_texture_filter_anisotropic');if(anisotropic)gl.texParameterf(gl.TEXTURE_2D,anisotropic.TEXTURE_MAX_ANISOTROPY_EXT,gl.getParameter(anisotropic.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
   const at=name=>gl.getUniformLocation(program,name);
   if(scoreboard){
    gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,scoreTexture);

@@ -5,7 +5,7 @@ import vm from 'node:vm';
 const html=fs.readFileSync(new URL('../web/veo_field_clicker.html',import.meta.url),'utf8');
 function renderer({available=true}={}){
  const events={},elements={},state={frameUploaded:true,uploadedTime:42,viewFitted:true};let refreshes=0,pauses=0,aborts=0,programs=0;
- const gl={lost:false,isContextLost(){return this.lost;},createProgram(){return ++programs;},createShader(){return {};},getShaderParameter(){return true;},getProgramParameter(){return true;},getUniformLocation(){return {};},getAttribLocation(){return 0;},createTexture(){return {};},createBuffer(){return {};}};
+ const gl={lost:false,isContextLost(){return this.lost;},createProgram(){return ++programs;},createShader(){return {};},getShaderParameter(){return true;},getProgramParameter(){return true;},getUniformLocation(){return {};},getAttribLocation(){return 0;},createTexture(){return {};},createBuffer(){return {};},getExtension(){return null;}};
  for(const method of ['shaderSource','compileShader','attachShader','linkProgram','useProgram','bindBuffer','bufferData','enableVertexAttribArray','vertexAttribPointer','bindTexture','texParameteri','texParameterf'])gl[method]=()=>{};
  const element=id=>elements[id]||=( {hidden:true,textContent:'',addEventListener:(type,callback)=>events[id+':'+type]=callback} );
  const picture={getContext:()=>available?gl:null,addEventListener:(type,callback)=>events[type]=callback};
