@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YouTube viewer</title>
+<style>
+  html, body { height: 100%; margin: 0; background: #000; color: #ddd; font: 13px/1.35 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; }
+  #stage { flex: 1; min-height: 0; position: relative; overflow: hidden; outline: none; }
+  #player-frame { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+  #player-render { transform-origin: 0 0; }
+  #player-render iframe { width: 100%; height: 100%; border: 0; display: block; }
+  /* takes every pointer gesture, so YouTube's own drag and click never see them */
+  #gesture { position: absolute; inset: 0; cursor: grab; touch-action: none; }
+  #gesture.dragging { cursor: grabbing; }
+  #notice { position: absolute; inset: 0; margin: 0; display: flex; align-items: center; justify-content: center; padding: 24px; text-align: center; color: #aaa; font-size: 15px; pointer-events: none; }
+  #notice:empty { display: none; }
+  /* matches the Veo clicker's embedded bar */
+  #bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: #1b1b1b; border-top: 1px solid #333; }
+  button, input { font: inherit; color: #ddd; background: #2a2a2a; border: 1px solid #444; border-radius: 4px; padding: 3px 7px; }
+  button { cursor: pointer; } button:hover { background: #353535; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.on { background: #7a5c00; border-color: #c79a00; color: #fff; }
+  #seek { flex: 1; min-width: 70px; padding: 0; }
+  #time { font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 12px; }
+  #speed-popover { inset: auto; margin: 0; padding: 10px; background: #2a2a2a; color: #ddd; border: 1px solid #555; border-radius: 4px; }
+  #speed-slider { width: 160px; padding: 0; }
+  #speed-popover label { display: block; margin-bottom: 5px; text-align: center; }
+  #shortcut-dialog { box-sizing: border-box; max-width: min(420px, 95vw); max-height: 90vh; overflow: auto; background: #222; color: #ddd; border: 1px solid #666; border-radius: 6px; }
+  #shortcut-dialog::backdrop { background: rgba(0, 0, 0, .7); }
+  #shortcut-dialog h2 { margin: 0 0 12px; font-size: 18px; }
+  #shortcut-dialog dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+  #shortcut-dialog dt { font-weight: 600; } #shortcut-dialog dd { margin: 0; }
+</style>
+</head>
+<body>
+<div id="stage" tabindex="-1"><div id="player-frame"><div id="player-render"><div id="player"></div></div></div><div id="gesture" title="Drag to pan · scroll to zoom · R resets the view"></div><p id="notice" role="status">Loading YouTube…</p></div>
+<dialog id="shortcut-dialog" aria-labelledby="shortcut-title">
+  <h2 id="shortcut-title">Keyboard shortcuts</h2>
+  <dl>
+    <dt>Space</dt><dd>Play or pause</dd>
+    <dt>← / →</dt><dd>Skip back or forward 5 seconds × playback speed</dd>
+    <dt>Shift + ← / →</dt><dd>Skip back or forward 60 seconds × playback speed</dd>
+    <dt>&lt; / &gt;</dt><dd>Move playback speed to the next 0.25x step</dd>
+    <dt>, / .</dt><dd>Step back or forward one frame</dd>
+    <dt>Shift + , / .</dt><dd>Step back or forward ten frames</dd>
+    <dt>C</dt><dd>Turn captions on or off</dd>
+    <dt>R</dt><dd>Reset the view</dd>
+    <dt>Escape</dt><dd>Close an open dialog</dd>
+  </dl>
+  <form method="dialog"><button type="submit">Close</button></form>
+</dialog>
+<div id="bar"><button id="play" type="button" title="space" disabled>Play</button><span id="time">0:00 / 0:00</span><input id="seek" type="range" min="0" max="0" step="0.1" value="0" aria-label="Video timeline" disabled><button id="speed-button" type="button" popovertarget="speed-popover" aria-label="Playback speed" aria-expanded="false">1.0x</button><button id="captions" type="button" title="Captions (c)" aria-pressed="false">CC</button><button id="shortcut-help" type="button">Help</button><div id="speed-popover" popover><label for="speed-slider">Playback speed</label><input id="speed-slider" type="range" min="0.25" max="2" step="0.05" value="1"></div></div>
+<script type="module">
+import {videoSource} from './video.js';
+import {zoomSphere,panSphere,wholeFlat,clampFlat,zoomFlat,panFlat} from './youtube-view.js';
+// view-only stand-in for veo_field_clicker.html: it exposes the same window.VeoTracker
+// surface, so the Track tab, PVL and the cloud player drive it unchanged. Timestamps are
+// on Veo's clock; the YouTube video is taken to start where the charted video did
+// (video_start_veo_seconds), as an exported footage file does.
+let connection = null, player = null, playerReady = false, pendingSeek = null, offsetSeconds = 0, press = null, seeking = false;
+const element = id => document.getElementById(id);
+const notice = element('notice'), stage = element('stage'), playerFrame = element('player-frame'), playerRender = element('player-render'), gesture = element('gesture');
+const CLICK_SLOP_PIXELS = 4, DEFAULT_SPHERE = {yaw: 0, pitch: 0, roll: 0, fov: 100};
+// exported footage keeps Veo's frame rate, and YouTube does not report one
+const FRAME_RATE = 30000 / 1001;
+// YouTube picks its stream from the player's size, so the player is laid out big enough for
+// the best quality on offer and scaled down to fit. Heights of YouTube's quality names:
+const QUALITY_HEIGHTS = {highres: 4320, hd2880: 2880, hd2160: 2160, hd1440: 1440, hd1080: 1080, hd720: 720, large: 480, medium: 360, small: 240, tiny: 144}, MAX_RENDER_SCALE = 8;
+let renderScale = 1;
+const ERRORS = {2: 'The YouTube link is not valid.', 5: 'YouTube cannot play this video here.', 100: 'The YouTube video was removed or is private.', 101: 'The video owner does not allow embedding.', 150: 'The video owner does not allow embedding.', 153: 'YouTube refused to play the video in this app.'};
+let flatView = wholeFlat(0, 0);
+// measured 2026-11-22: YouTube keeps any rate in this range (1.1 stays 1.1) and clamps outside it
+const SPEED_RANGE = [0.25, 2];
+const speedLabel = speed => `${Number.isInteger(speed * 10) ? speed.toFixed(1) : speed.toFixed(2)}x`;
+// YouTube may turn captions on by itself (the viewer's account setting); the CC button decides
+// instead, remembered on this device. Off until turned on.
+const CAPTIONS_KEY = 'youtube-viewer-captions';
+let captionsOn = localStorage.getItem(CAPTIONS_KEY) === 'on';
+
+function loadYoutubeApi() {
+  return new Promise((resolve, reject) => {
+    if (window.YT?.Player) { resolve(window.YT); return; }
+    window.onYouTubeIframeAPIReady = () => resolve(window.YT);
+    const script = document.createElement('script');
+    script.src = 'https://www.youtube.com/iframe_api';
+    script.onerror = () => reject(Error('Could not load the YouTube player. Check the internet connection.'));
+    document.head.append(script);
+  });
+}
+const stageSize = () => { const box = stage.getBoundingClientRect(); return {width: box.width, height: box.height}; };
+const stagePoint = event => { const box = stage.getBoundingClientRect(); return {x: event.clientX - box.left, y: event.clientY - box.top}; };
+const clock = seconds => { const whole = Math.max(0, Math.floor(seconds || 0)), hours = Math.floor(whole / 3600), minutes = Math.floor(whole / 60) % 60, rest = String(whole % 60).padStart(2, '0'); return hours ? `${hours}:${String(minutes).padStart(2, '0')}:${rest}` : `${minutes}:${rest}`; };
+// a 360 video reports its view; a flat one reports an empty object. YouTube applies a new view
+// a moment later, so a gesture builds on the view last sent until YouTube has caught up.
+let sentSphere = null, sentAt = 0;
+const SPHERE_SETTLE_MS = 500;
+function sphereView() {
+  const properties = playerReady ? player.getSphericalProperties?.() : null;
+  if (!properties || !('fov' in properties)) return null;
+  return {...(sentSphere && performance.now() - sentAt < SPHERE_SETTLE_MS ? sentSphere : properties), ...stageSize()};
+}
+function applySphere({yaw, pitch, roll, fov}) { sentSphere = {yaw, pitch, roll, fov}; sentAt = performance.now(); player.setSphericalProperties({...sentSphere}); }
+function applyFlat(view) { flatView = view; Object.assign(playerFrame.style, {left: view.x + 'px', top: view.y + 'px', width: view.width * view.scale + 'px', height: view.height * view.scale + 'px'}); applyRenderScale(); }
+// the shown player's 16:9 picture height against the tallest quality YouTube offers. measured in
+// Chrome 2026-11-22: YouTube reads the player's CSS size, not device pixels (at 2x it picked hd1080)
+function applyRenderScale() {
+  const width = flatView.width * flatView.scale, height = flatView.height * flatView.scale;
+  const best = Math.max(0, ...(playerReady ? player.getAvailableQualityLevels?.() || [] : []).map(name => QUALITY_HEIGHTS[name] || 0));
+  const pictureHeight = Math.min(height, width * 9 / 16);
+  renderScale = best && pictureHeight ? Math.min(MAX_RENDER_SCALE, Math.max(1, best / pictureHeight)) : 1;
+  Object.assign(playerRender.style, {width: width * renderScale + 'px', height: height * renderScale + 'px', transform: `scale(${1 / renderScale})`});
+}
+
+const ACTIONS = {
+  seek(seconds) { if (!playerReady) return; player.seekTo(Math.max(0, seconds), true); refreshBar(); },
+  // lands mid-frame, so the frame shown does not hang on a rounding edge
+  stepFrames(count) { if (!playerReady) return; player.pauseVideo(); ACTIONS.seek((Math.max(0, Math.floor(player.getCurrentTime() * FRAME_RATE + 1e-6) + count) + 0.5) / FRAME_RATE); },
+  setSpeed(speed) { if (!playerReady) return; player.setPlaybackRate(Math.round(Math.min(SPEED_RANGE[1], Math.max(SPEED_RANGE[0], speed)) * 20) / 20); refreshBar(); },
+  // the clicker's steps: to the next multiple of 0.25 in that direction
+  stepSpeed(direction) {
+    if (!playerReady) return;
+    const steps = Math.round(player.getPlaybackRate() * 20);
+    ACTIONS.setSpeed((direction < 0 ? Math.floor((steps - 1) / 5) : Math.floor(steps / 5) + 1) / 4);
+  },
+  setCaptions(on) { captionsOn = on; localStorage.setItem(CAPTIONS_KEY, on ? 'on' : 'off'); applyCaptions(); },
+  toggleCaptions() { ACTIONS.setCaptions(!captionsOn); },
+  showHelp() { element('shortcut-dialog').showModal(); },
+  togglePlay() { if (!playerReady) return; if (player.getPlayerState() === window.YT.PlayerState.PLAYING) player.pauseVideo(); else player.playVideo(); refreshBar(); },
+  zoomAt(x, y, deltaY) {
+    const sphere = sphereView();
+    if (sphere) applySphere(zoomSphere(sphere, x, y, deltaY));
+    else applyFlat(zoomFlat({...flatView, ...stageSize()}, x, y, deltaY));
+  },
+  panBy(fromX, fromY, toX, toY) {
+    const sphere = sphereView();
+    if (sphere) applySphere(panSphere(sphere, fromX, fromY, toX, toY));
+    else applyFlat(panFlat({...flatView, ...stageSize()}, fromX, fromY, toX, toY));
+  },
+  resetView() {
+    if (sphereView()) applySphere(DEFAULT_SPHERE);
+    const {width, height} = stageSize(); applyFlat(wholeFlat(width, height));
+  },
+  probe: () => ({flatView: {...flatView}, sphere: sphereView(), ready: playerReady, quality: playerReady ? player.getPlaybackQuality?.() : null, qualities: playerReady ? player.getAvailableQualityLevels?.() : null, renderScale, rate: playerReady ? player.getPlaybackRate() : null, captionsOn}),
+};
+window.YoutubeViewer = ACTIONS;
+
+// unloading the captions module hides them; loading it shows the default track (measured 2026-11-22)
+function applyCaptions() { if (!playerReady) return; if (captionsOn) player.loadModule('captions'); else player.unloadModule('captions'); refreshBar(); }
+function refreshBar() {
+  const captions = element('captions'); captions.classList.toggle('on', captionsOn); captions.setAttribute('aria-pressed', String(captionsOn));
+  if (!playerReady) return;
+  const duration = player.getDuration() || 0, current = player.getCurrentTime() || 0, playing = player.getPlayerState() === window.YT.PlayerState.PLAYING;
+  element('play').textContent = playing ? 'Pause' : 'Play';
+  element('time').textContent = `${clock(current)} / ${clock(duration)}`;
+  const speed = player.getPlaybackRate(); element('speed-button').textContent = speedLabel(speed); element('speed-slider').value = String(speed);
+  const seek = element('seek'); seek.max = String(duration); if (!seeking) seek.value = String(current);
+}
+// the clicker's playback keys, applied to YouTube
+function handlePlaybackKey(key, shiftKey = false) {
+  if (!playerReady) return false;
+  const skip = (shiftKey ? 60 : 5) * player.getPlaybackRate();
+  if (key === '<' || key === '>') ACTIONS.stepSpeed(key === '<' ? -1 : 1);
+  else if (key === ' ') ACTIONS.togglePlay();
+  else if (key === ',' || key === '.') ACTIONS.stepFrames((key === ',' ? -1 : 1) * (shiftKey ? 10 : 1));
+  else if (key === 'ArrowLeft') ACTIONS.seek(player.getCurrentTime() - skip);
+  else if (key === 'ArrowRight') ACTIONS.seek(player.getCurrentTime() + skip);
+  else return false;
+  return true;
+}
+
+// keys only this viewer has; the app forwards just the playback keys above
+function handleViewerKey(key) {
+  if (key === 'r' || key === 'R') ACTIONS.resetView();
+  else if (key === 'c' || key === 'C') ACTIONS.toggleCaptions();
+  else return false;
+  return true;
+}
+
+// ---- events: each one only calls an action ----
+// keep #shortcut-dialog current when adding or changing keys
+document.addEventListener('keydown', event => {
+  if (event.metaKey || event.ctrlKey || event.altKey || event.repeat && event.key === ' ' || ['seek', 'speed-slider'].includes(event.target.id) || event.target.closest?.('#shortcut-dialog')) return;
+  if (handlePlaybackKey(event.key, event.shiftKey) || handleViewerKey(event.key)) event.preventDefault();
+});
+gesture.addEventListener('pointerdown', event => {
+  if (event.button !== 0) return;
+  const at = stagePoint(event); press = {start: at, last: at, moved: false}; stage.focus({preventScroll: true});
+  gesture.setPointerCapture(event.pointerId); gesture.classList.add('dragging'); event.preventDefault();
+});
+gesture.addEventListener('pointermove', event => {
+  if (!press) return;
+  const at = stagePoint(event);
+  if (!press.moved && Math.hypot(at.x - press.start.x, at.y - press.start.y) <= CLICK_SLOP_PIXELS) return;
+  press.moved = true; ACTIONS.panBy(press.last.x, press.last.y, at.x, at.y); press.last = at;
+});
+gesture.addEventListener('pointerup', () => { const gestureWas = press; press = null; gesture.classList.remove('dragging'); if (gestureWas && !gestureWas.moved) ACTIONS.togglePlay(); });
+gesture.addEventListener('pointercancel', () => { press = null; gesture.classList.remove('dragging'); });
+// the app forwards playback keys to the video while the pointer is over it
+stage.addEventListener('pointerenter', () => connection?.onHover?.(true));
+stage.addEventListener('pointerleave', () => connection?.onHover?.(false));
+gesture.addEventListener('wheel', event => { event.preventDefault(); const at = stagePoint(event); ACTIONS.zoomAt(at.x, at.y, event.deltaY); }, {passive: false});
+element('play').addEventListener('click', () => ACTIONS.togglePlay());
+element('captions').addEventListener('click', () => ACTIONS.toggleCaptions());
+element('shortcut-help').addEventListener('click', () => ACTIONS.showHelp());
+element('speed-slider').addEventListener('input', event => ACTIONS.setSpeed(Number(event.target.value)));
+element('speed-popover').addEventListener('beforetoggle', event => {
+  if (event.newState === 'open') {
+    const rect = element('speed-button').getBoundingClientRect(), popup = element('speed-popover');
+    popup.style.left = `${Math.max(8, Math.min(rect.right - 240, innerWidth - 248))}px`;
+    popup.style.top = `${Math.max(8, rect.top - 80)}px`;
+  }
+  element('speed-button').setAttribute('aria-expanded', String(event.newState === 'open'));
+});
+element('seek').addEventListener('input', event => { seeking = true; ACTIONS.seek(Number(event.target.value)); });
+element('seek').addEventListener('change', () => { seeking = false; });
+// keep a zoomed flat view covering the stage when the frame is resized
+new ResizeObserver(() => { const {width, height} = stageSize(); if (width && height) applyFlat(clampFlat({...flatView, width, height, ...(flatView.width ? {} : {scale: 1, x: 0, y: 0})})); }).observe(stage);
+setInterval(refreshBar, 250);
+
+window.VeoTracker = {
+  connect(newConnection) {
+    connection = newConnection;
+    offsetSeconds = connection.session?.video_start_veo_seconds || 0;
+    const source = videoSource(connection.youtube);
+    if (source?.kind !== 'youtube') { notice.textContent = ERRORS[2]; return; }
+    loadYoutubeApi().then(YT => {
+      player = new YT.Player('player', {
+        videoId: source.id,
+        playerVars: {playsinline: 1, rel: 0, controls: 0, disablekb: 1, fs: 0, iv_load_policy: 3, ...(/^https?:$/.test(location.protocol) ? {origin: location.origin} : {})},
+        events: {
+          onReady: () => {
+            playerReady = true; notice.textContent = '';
+            for (const id of ['play', 'seek']) element(id).disabled = false;
+            if (pendingSeek !== null) { ACTIONS.seek(pendingSeek); pendingSeek = null; }
+            applyRenderScale(); applyCaptions();
+            connection.onReady?.(true);
+          },
+          // YouTube loads its captions module as the video starts, turning captions on by the account
+          // setting. measured 2026-11-22: unloading it in onApiChange, even a tick later, does not stick;
+          // unloading once playing does
+          onStateChange: event => { applyRenderScale(); if (event.data === window.YT.PlayerState.PLAYING && !captionsOn) player.unloadModule('captions'); refreshBar(); },
+          onPlaybackRateChange: refreshBar,
+          onError: event => { notice.textContent = ERRORS[event.data] || `YouTube error ${event.data}.`; },
+        },
+      });
+    }).catch(error => { notice.textContent = error.message; });
+  },
+  seekVeo(seconds) { const target = Math.max(0, seconds - offsetSeconds); if (playerReady) ACTIONS.seek(target); else pendingSeek = target; },
+  seconds: () => (playerReady ? player.getCurrentTime() : 0) + offsetSeconds,
+  ready: () => playerReady,
+  pause() { if (playerReady) player.pauseVideo(); },
+  play() { if (playerReady) player.playVideo(); },
+  focus() { stage.focus({preventScroll: true}); },
+  handlePlaybackKey,
+  footageState: () => ({active: false, available: false, status: ''}),
+  save: () => connection?.session || null,
+  screenOfPixel: () => null,
+  // the rest of the clicker's surface does nothing in a view-only player
+  setClickToPlay() {}, setOpening() {}, setCompleted() {}, setScoreboard() {}, block() {}, configure() {},
+  exportFootage() {}, cancelFootage() {},
+  jerseySamplingStatus: () => null,
+  sampleJersey(callback) { callback(null); },
+};
+</script>
+</body>
+</html>

@@ -46,6 +46,6 @@ export function playerProjection(library,teamId,playerId,{gameIds=[],huckYards=3
   received:links(received),thrown:links(thrown),
   // Only the video setup of games represented on this authorized PD page is shared.
   // No events, revisions or imported source records accompany it.
-  viewers:Object.fromEntries(games.filter(g=>g.enhancedTracker&&videoSource(g.videoLink)?.kind==='veo').map(g=>[g.id,{id:g.id,videoLink:g.videoLink,field:g.field,veoSession:g.veoSession,enhancedTracker:true,finished:true}])),
+  viewers:Object.fromEntries(games.filter(g=>g.enhancedTracker&&(videoSource(g.videoLink)?.kind==='veo'||g.finished&&videoSource(g.youtubeEmbedLink)?.kind==='youtube')).map(g=>[g.id,{id:g.id,videoLink:g.videoLink,youtubeEmbedLink:g.youtubeEmbedLink,field:g.field,veoSession:g.veoSession,enhancedTracker:true,finished:true}])),
   matchups:Object.fromEntries(Object.entries(matchup).map(([side,rows])=>[side,[...rows.values()].map(row=>({...row,edgePerPoint:row.points?row.edge/row.points:0,edgePerPointPlusMinus:row.points?selectedSummary.totalEdgePerPoint-row.edge/row.points:null,edgeAllowedPerPoint:row.points?row.edgeAllowed/row.points:0,edgeAllowedPerPointPlusMinus:row.baselineOpportunities&&row.points?row.baselineEdge/row.baselineOpportunities-row.edgeAllowed/row.points:null,edgeAllowedPerPointPlusMinusNoMarkedThrowaways:row.baselineOpportunities&&row.points?row.baselineEdgeNoThrowaways/row.baselineOpportunities-row.edgeAllowedNoThrowaways/row.points:null}))])),clips};
 }
