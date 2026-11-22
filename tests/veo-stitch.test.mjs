@@ -45,6 +45,22 @@ test('the seam blends across 0.3 m at the ground point, as in Veo\'s player',()=
  assert.ok(shareOf(VeoField.sampleDirection(lens,toward(strip*1.01,-2),ground),1)>0.998);
 });
 
+test('the lens file gives Veo\'s own ground: down is camera2world\'s second row, height minus its y',()=>{
+ // the alignment block of a real .veo file (Lotus 9/26), cut to what lensFromVeoFile reads
+ const alignment={lens_left2camera:'0.70292115,0.18238118,-0.68748772,-0.039,0,0.966,0.258,0,0.711,-0.184,0.679,0,0,0,0,1',
+  lens_right2camera:'0.704,-0.18,0.687,0.039,0,0.967,0.255,0,-0.71,-0.18,0.681,0,0,0,0,1',
+  distortion_left:'0.8,0.109,0,0,0.0013,1.155,0.297,0.0127,0,0,0,0,0,0',distortion_right:'0.8,0.109,0,0,0.0013,1.155,0.297,0.0127,0,0,0,0,0,0',
+  intrinsic_left:'2248.7,0,1915.7,0,2248.7,1065.2,0,0,1',intrinsic_right:'2243.4,0,1939.8,0,2243.4,1066.8,0,0,1',
+  camera2world:'0.99631566,0.01605469,-0.08423197,-0.05128174,-0.01914318,0.99918735,-0.03542826,-5.61930847,0.08358347,0.03690948,0.99581722,-24.32151031,0,0,0,1'};
+ const lens=VeoField.lensFromVeoFile({calibration_version:'6.2',alignment});
+ assert.ok(Math.abs(lens.groundPlane.heightMetres-5.6193)<1e-4);
+ const expected=[-0.01914318,0.99918735,-0.03542826],length=Math.hypot(...expected);
+ assert.ok(lens.groundPlane.down.every((value,axis)=>Math.abs(value-expected[axis]/length)<1e-12));
+ const {camera2world,...withoutPose}=alignment;
+ assert.equal(VeoField.lensFromVeoFile({calibration_version:'6.2',alignment:withoutPose}).groundPlane,null);
+ assert.throws(()=>VeoField.lensFromVeoFile({calibration_version:'6.2',alignment:{...alignment,camera2world:'1,0,0,0,0,1,0,2,0,0,1,0,0,0,0,1'}}),/above the ground/);
+});
+
 test('both renderers set every uniform the two-lens shader reads',()=>{
  const clicker=fs.readFileSync(new URL('../web/veo_field_clicker.html',import.meta.url),'utf8');
  const exporter=fs.readFileSync(new URL('../web/footage-export.js',import.meta.url),'utf8');

@@ -416,11 +416,15 @@ const transposeOf = matrix => [0, 1, 2].map(row => [0, 1, 2].map(column => matri
 const veoSecondsNow = () => video.currentTime + state.videoStartVeoSeconds;
 const videoReady = () => video.readyState >= 2 && video.videoWidth > 0;
 
-// the ground as the picture uses it right now, or null (no cones yet, or no drift measured at this time)
+// the ground as the picture uses it right now: from the cones, which follow the rig's measured turn, else from
+// Veo's own pose in its lens file, else null and the scene is taken to be far away. without a ground the two
+// lenses disagree by their 3 inch spacing over the distance: 0.4 degrees at 10 m, a doubled seam near the camera
 function groundPlaneNow() {
-  if (!state.fit) return null;
-  try { return VeoField.groundPlaneAt(state.fit, state.drift, veoSecondsNow(), state.field); }
-  catch (error) { return null; }
+  if (state.fit) {
+    try { return VeoField.groundPlaneAt(state.fit, state.drift, veoSecondsNow(), state.field); }
+    catch (error) { /* no drift measured at this time: fall through to Veo's pose */ }
+  }
+  return state.lens?.groundPlane || null;
 }
 
 function uploadFrame() {
@@ -800,6 +804,13 @@ const ACTIONS = {
     if (record.view) state.view = VeoField.clampView({...record.view, width: stage.clientWidth, height: stage.clientHeight});
     if (Number.isFinite(record.video_time)) video.currentTime = record.video_time;
     if (record.video_url && record.video_url !== state.videoUrl) ACTIONS.loadVideo(record.video_url, record.video_name, record.video_url);
+    // sessions saved before 2026-11-22 kept the lens without Veo's ground: Veo serves the lens file beside the video
+    if (state.lens.lensToRig && state.lens.groundPlane === undefined && /\.veo$/.test(record.lens_name || '') && record.video_url) {
+      const lensUrl = new URL(record.lens_name, record.video_url).href;
+      fetch(lensUrl).then(response => { if (!response.ok) throw Error(`The lens file could not be fetched (${response.status})`); return response.json(); })
+        .then(lensRecord => { if (state.lensName === record.lens_name) { state.lens = {...state.lens, groundPlane: VeoField.lensFromVeoFile(lensRecord).groundPlane}; trackerDirty = true; refresh(); } })
+        .catch(error => { say(`Veo's ground plane is unavailable, so the seam is not aligned near the camera: ${error.message}`); refresh(); });
+    }
     refit();
     say(record.drift_name && !state.drift ? `This session was made with the drift file ${record.drift_name}: load it again` : 'Session loaded');
     refresh();
@@ -817,7 +828,7 @@ const ACTIONS = {
   probe() {
     return {visibility: document.visibilityState, readyState: video.readyState, videoWidth: video.videoWidth, videoHeight: video.videoHeight,
             duration: video.duration, currentTime: video.currentTime, paused: video.paused, frame: frameAt(video.currentTime),
-            hasLens: !!state.lens, hasDrift: !!state.drift, videoName: state.videoName, streamed: !!state.videoUrl, view: state.view, viewFitted: state.viewFitted,
+            hasLens: !!state.lens, hasDrift: !!state.drift, ground: state.lens && videoReady() ? groundPlaneNow() : null, videoName: state.videoName, streamed: !!state.videoUrl, view: state.view, viewFitted: state.viewFitted,
             coneMode: state.coneMode, selectedCone: state.selectedCone, cones: state.cones,
             fit: state.fit && {camera: state.fit.camera, misses: state.fit.misses, coneCount: state.fit.coneCount}, fitError: state.fitError,
             clickCount: state.clicks.length, lastClick: state.clicks.at(-1) || null, field: state.field, match: state.match,
@@ -882,9 +893,11 @@ async function downloadFootage() {
     const [{exportFootage}, {downloadPointTimestampFile}] = await Promise.all([import('./footage-export.js'), import('./footage-timestamps.js')]);
     const result = await exportFootage({url: source, writable, lens: snapshot.lens, vertexShader: VERTEX_SHADER, fragmentShader: FRAGMENT_SHADER, geometry: VeoField, signal: controller.signal, scoreboard: snapshot.scoreboard, scoreboardOffset: snapshot.offset,
       planeAt: seconds => {
-        if (!snapshot.fit) return null;
-        try { return VeoField.groundPlaneAt(snapshot.fit, snapshot.drift, seconds + snapshot.offset, snapshot.field); }
-        catch { return null; }
+        if (snapshot.fit) {
+          try { return VeoField.groundPlaneAt(snapshot.fit, snapshot.drift, seconds + snapshot.offset, snapshot.field); }
+          catch { /* no drift measured at this time: fall through to Veo's pose */ }
+        }
+        return snapshot.lens.groundPlane || null;
       }, onProgress: progress => { status.textContent = progress.message; refreshFootageControls(); }});
     writable = null; // The exporter committed and closed the file.
     status.textContent = `Saved full game (${formatTime(result.seconds)}) · ${result.width} × ${result.height}. Upload this MP4 to YouTube; 360° processing may take up to an hour.`;

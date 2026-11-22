@@ -50,7 +50,8 @@ for (const seconds of times) {
   // the picture keeps its drawing buffer, so the canvas can be read straight back
   const url = await evaluate(`document.getElementById('picture').toDataURL('image/png')`);
   fs.writeFileSync(`${outPrefix}_${seconds}.png`, Buffer.from(url.split(',')[1], 'base64'));
-  console.log(seconds, 'visibility', probe.visibility, 'readyState', probe.readyState, 'graphics', JSON.stringify(probe.graphics), 'fitted', !!probe.fit);
+  console.log(seconds, 'visibility', probe.visibility, 'readyState', probe.readyState, 'graphics', JSON.stringify(probe.graphics), 'fitted', !!probe.fit,
+              'ground', probe.ground ? `${probe.ground.heightMetres.toFixed(2)} m` : 'none');
 }
 await send('Target.closeTarget', {targetId: target.id}).catch(() => {});
 socket.close();

@@ -56,7 +56,20 @@
     return {horizontalScale: HORIZONTAL_SCALE, verticalMapping: {...VEO_ROW_PACKING},
             verticalMappingSource: "Veo's own (from its player)",
             cameraMatrices: ['left', 'right'].map(side => reshape(numbers(alignment[`intrinsic_${side}`]), 3)),
-            distortions, lensToRig: ['left', 'right'].map(side => reshape(numbers(alignment[`lens_${side}2camera`]), 4))};
+            distortions, lensToRig: ['left', 'right'].map(side => reshape(numbers(alignment[`lens_${side}2camera`]), 4)),
+            groundPlane: veoGroundPlane(alignment)};
+  }
+
+  // Veo's own pose of the rig over the grass, which its player stitches with: camera2world takes the rig frame
+  // into a world whose y points down and whose ground is y = 0 (its shader sends a descending ray to
+  // -camera.y / direction.y). so the rig's down is the matrix's second row and the lens height is -camera.y.
+  // against the 8 cones at Shipwreck: 5.29 m up against their 5.49 m, tilted 1.3 degrees apart
+  function veoGroundPlane(alignment) {
+    if (!alignment.camera2world) return null;
+    const camera2world = reshape(numbers(alignment.camera2world), 4);
+    const heightMetres = -camera2world[1][3];
+    if (!(heightMetres > 0)) throw Error(`The lens file puts the camera ${heightMetres} m above the ground`);
+    return {down: unit(camera2world[1].slice(0, 3)), heightMetres};
   }
 
   // a posed rig written by sanity/calibration/12_veo_own_calibration.py: its lens block and its own fitted rows
