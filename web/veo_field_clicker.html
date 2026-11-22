@@ -1111,6 +1111,7 @@ function handlePlaybackKey(key, shiftKey = false) {
   else if (key === ' ') ACTIONS.togglePlay();
   else if (key === 'ArrowLeft') ACTIONS.seek(video.currentTime - skip);
   else if (key === 'ArrowRight') ACTIONS.seek(video.currentTime + skip);
+  else if (key === ',' || key === '.') ACTIONS.stepFrames((key === ',' ? -1 : 1) * (shiftKey ? 10 : 1));
   else return false;
   return true;
 }
@@ -1128,9 +1129,7 @@ document.addEventListener('keydown', event => {
   if (event.repeat && (key === ' ' || key === 'r')) { event.preventDefault(); return; }
   if (handlePlaybackKey(key, event.shiftKey)) { event.preventDefault(); return; }
   if (trackerBlocked) return;
-  if (key === ',') ACTIONS.stepFrames(-1);
-  else if (key === '.') ACTIONS.stepFrames(1);
-  else if (key === 'c') ACTIONS.setConeMode(!state.coneMode);
+  if (key === 'c') ACTIONS.setConeMode(!state.coneMode);
   else if (key === 'r') ACTIONS.resetView();
   else if (key === 'p') ACTIONS.toggleProjection();
   else if (key === 'o') ACTIONS.toggleOutline();
