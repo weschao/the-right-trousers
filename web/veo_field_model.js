@@ -28,8 +28,15 @@
   // the rational distortion model is only trusted this far off a lens axis (python's VeoRig.project)
   const MAXIMUM_RADIUS_SQUARED = 4.0;
   const MINIMUM_DEPTH_FRACTION = 0.05;
-  // where the two lenses overlap, each is weighted by its distance from its own image edge, up to this many pixels
+  // each lens fades out over this many pixels at its own image edge, so where only one lens sees a point it is used
   const FEATHER_PIXELS = 64;
+  // the lenses overlap by 8 degrees at the horizon and ~28 below it, straight ahead of the rig. Veo's own player
+  // takes each point there from ONE lens, switching across a strip 0.3 m wide on the plane between them, measured
+  // at the ground point or 20 m out, whichever is nearer (its panorama shader's blend_distance and
+  // blend_bubble_radius, read 2026-11-22 from cdn.app.veo.co/assets/player-*.js). averaging both lenses across
+  // the whole overlap doubled anything standing up: the 3 inch parallax is only removed on the grass
+  const SEAM_BLEND_METRES = 0.3;
+  const SEAM_REACH_METRES = 20;
   const CONE_NAMES = ['A_back_far', 'A_back_near', 'A_goal_far', 'A_goal_near', 'B_goal_far', 'B_goal_near', 'B_back_far', 'B_back_near'];
 
   const numbers = text => text.split(',').map(Number);
@@ -291,6 +298,15 @@
 
   // ---- one continuous picture from the two lenses ----
 
+  // how much of a point lens 1 supplies, before the edge fades: 0 on lens 0's side of the seam, 1 on lens 1's,
+  // linear across SEAM_BLEND_METRES. the seam is the plane through the rig centre halfway between the lens axes
+  function secondLensShare(lens, direction, groundDistance) {
+    const axes = lens.lensToRig.map(transform => column(block(transform), 2));
+    const across = unit(axes[1].map((value, axis) => value - axes[0][axis]));
+    const reach = groundDistance === null ? SEAM_REACH_METRES : Math.min(groundDistance, SEAM_REACH_METRES);
+    return Math.min(Math.max(dot(across, unit(direction)) * reach / SEAM_BLEND_METRES + 0.5, 0), 1);
+  }
+
   // where a view direction from the rig centre is sampled in each lens: [{lens, u, v, weight}], weights summing
   // to 1, heaviest first; empty where neither lens sees it. with a ground plane, a descending direction is
   // taken to hit the grass and each lens is asked for THAT point, which removes the 3 inch parallax on the
@@ -302,6 +318,7 @@
       const descent = dot(groundPlane.down, direction);
       if (descent > 1e-4) point = scaled(direction, groundPlane.heightMetres / descent);
     }
+    const share = secondLensShare(lens, direction, point && Math.hypot(...point));
     const samples = [];
     for (const index of [0, 1]) {
       const origin = translation(lens.lensToRig[index]);
@@ -312,7 +329,9 @@
       if (!pixel || !(pixel.radiusSquared < MAXIMUM_RADIUS_SQUARED)) continue;
       const row = pixel.v - index * ROWS;
       const edge = Math.min(pixel.u, COLUMNS - pixel.u, row, ROWS - row);
-      samples.push({lens: index, u: pixel.u, v: pixel.v, weight: Math.min(Math.max(edge / FEATHER_PIXELS, 0.001), 1)});
+      // the floor keeps a lens that alone sees a point across the seam
+      const seam = Math.max(index === 1 ? share : 1 - share, 0.001);
+      samples.push({lens: index, u: pixel.u, v: pixel.v, weight: Math.min(Math.max(edge / FEATHER_PIXELS, 0.001), 1) * seam});
     }
     const total = samples.reduce((sum, sample) => sum + sample.weight, 0);
     for (const sample of samples) sample.weight /= total;
@@ -473,7 +492,7 @@
   }
   const bookmarkletSource = () => `javascript:(${collectVeoLinks.toString()})()`;
 
-  const VeoField = {CONE_NAMES, FEATHER_PIXELS, MAXIMUM_RADIUS_SQUARED, MINIMUM_DEPTH_FRACTION, VEO_ROW_PACKING, LIMITS,
+  const VeoField = {CONE_NAMES, FEATHER_PIXELS, SEAM_BLEND_METRES, SEAM_REACH_METRES, MAXIMUM_RADIUS_SQUARED, MINIMUM_DEPTH_FRACTION, VEO_ROW_PACKING, LIMITS,
                     lensFromVeoFile, lensFromCalibration, lensFromRecord, equirectangularLens, checkField, conePositions, fieldLines, fitRayHomography,
                     directionToField, describeHomography, driftFromRecord, turnAt, fitField, homographyAt, pixelToField,
                     fieldToDirection, groundPlaneAt, sampleDirection, pixelToViewDirection, focalLength, viewRotation,

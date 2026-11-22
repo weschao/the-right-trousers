@@ -262,6 +262,8 @@ uniform vec3 rowMapping;        // top scale, knee row, bottom scale
 uniform float horizontalScale;
 uniform vec4 ground;            // unit down vector in the rig frame, lens height in metres (0: unknown)
 uniform float feather;
+uniform float seamBlend;        // metres, VeoField.SEAM_BLEND_METRES
+uniform float seamReach;        // metres, VeoField.SEAM_REACH_METRES
 uniform float maximumRadiusSquared;
 uniform float minimumDepthFraction;
 uniform int equirectangular;    // 1: the frame is one stitched 360 picture, not Veo's two stacked lenses
@@ -318,8 +320,15 @@ void main() {
   vec2 secondAt = vec2(second.x, clamp(second.y, 0.5, 1023.5) + 1024.0) / 2048.0;
   vec3 firstColour = textureGrad(frame, firstAt, dFdx(firstAt), dFdy(firstAt)).rgb;
   vec3 secondColour = textureGrad(frame, secondAt, dFdx(secondAt), dFdy(secondAt)).rgb;
-  float total = first.z + second.z;
-  colour = total > 0.0 ? vec4((first.z * firstColour + second.z * secondColour) / total, 1.0) : vec4(vec3(sphericalProjection == 1 ? 0.0 : 0.07), 1.0);
+  // one lens either side of the seam, as Veo's player does (VeoField.sampleDirection does the same sums)
+  vec3 across = normalize(vec3(rigToLens[1][0][2], rigToLens[1][1][2], rigToLens[1][2][2])
+                        - vec3(rigToLens[0][0][2], rigToLens[0][1][2], rigToLens[0][2][2]));
+  float reach = onGround ? min(length(point), seamReach) : seamReach;
+  float share = clamp(dot(across, direction) * reach / seamBlend + 0.5, 0.0, 1.0);
+  float firstWeight = first.z * max(1.0 - share, 0.001);
+  float secondWeight = second.z * max(share, 0.001);
+  float total = firstWeight + secondWeight;
+  colour = total > 0.0 ? vec4((firstWeight * firstColour + secondWeight * secondColour) / total, 1.0) : vec4(vec3(sphericalProjection == 1 ? 0.0 : 0.07), 1.0);
 }`;
 
 let gl = null, program = null, rendererError = '';
@@ -349,7 +358,7 @@ function setUpPicture() {
   gl.vertexAttribPointer(corner, 2, gl.FLOAT, false, 0, 0);
   for (const name of ['frame', 'pixelRatio', 'size', 'viewRotation', 'focal', 'tanPitch', 'flatProjection', 'rigToLens',
                       'lensOrigin', 'intrinsics', 'distortion', 'rowMapping', 'horizontalScale', 'ground', 'feather',
-                      'maximumRadiusSquared', 'minimumDepthFraction', 'equirectangular']) {
+                      'seamBlend', 'seamReach', 'maximumRadiusSquared', 'minimumDepthFraction', 'equirectangular']) {
     uniforms[name] = gl.getUniformLocation(program, name);
   }
   gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
@@ -447,6 +456,8 @@ function draw() {
   const plane = groundPlaneNow();
   gl.uniform4f(uniforms.ground, ...(plane ? [...plane.down, plane.heightMetres] : [0, 0, 0, 0]));
   gl.uniform1f(uniforms.feather, VeoField.FEATHER_PIXELS);
+  gl.uniform1f(uniforms.seamBlend, VeoField.SEAM_BLEND_METRES);
+  gl.uniform1f(uniforms.seamReach, VeoField.SEAM_REACH_METRES);
   gl.uniform1f(uniforms.maximumRadiusSquared, VeoField.MAXIMUM_RADIUS_SQUARED);
   gl.uniform1f(uniforms.minimumDepthFraction, VeoField.MINIMUM_DEPTH_FRACTION);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);

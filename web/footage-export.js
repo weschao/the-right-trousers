@@ -110,7 +110,7 @@ export function createFootageRenderer({vertexShader,fragmentShader,lens,geometry
   gl.uniform4fv(at('intrinsics'),lens.cameraMatrices.flatMap(m=>[m[0][0],m[1][1],m[0][2],m[1][2]]));
   gl.uniform1fv(at('distortion'),lens.distortions.flat());
   gl.uniform3f(at('rowMapping'),lens.verticalMapping.top_scale,lens.verticalMapping.knee_row,lens.verticalMapping.bottom_scale);
-  gl.uniform1f(at('horizontalScale'),lens.horizontalScale);gl.uniform1f(at('feather'),geometry.FEATHER_PIXELS);
+  gl.uniform1f(at('horizontalScale'),lens.horizontalScale);gl.uniform1f(at('feather'),geometry.FEATHER_PIXELS);gl.uniform1f(at('seamBlend'),geometry.SEAM_BLEND_METRES);gl.uniform1f(at('seamReach'),geometry.SEAM_REACH_METRES);
   gl.uniform1f(at('maximumRadiusSquared'),geometry.MAXIMUM_RADIUS_SQUARED);gl.uniform1f(at('minimumDepthFraction'),geometry.MINIMUM_DEPTH_FRACTION);
   const canRender=(width,height)=>{
    if(gl.isContextLost())throw Error('The graphics context was lost. Close other video tabs and retry the export.');
