@@ -83,3 +83,4 @@ dialog.wide-modal{max-width:1100px}.throwaway-table{table-layout:fixed;white-spa
 .jersey-swatch:disabled{cursor:default}
 .jersey-swatch.empty .swatch-chip{border:1.5px dashed #b9c2b2}
 .stats-table th.centered-header{text-align:center}
+.setup-section{margin-bottom:18px;max-width:720px}.setup-section h2{margin:0 0 6px;font-size:18px}.setup-section select{max-width:100%}.setup-dimensions{display:flex;flex-wrap:wrap;gap:12px 20px;margin-top:14px}.setup-dimensions label{display:flex;align-items:center;gap:6px;font-size:13px}.setup-dimensions input{width:84px}.setup-note{color:var(--muted);font-size:12px;min-height:1em;margin:10px 0}

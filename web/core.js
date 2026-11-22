@@ -1,4 +1,14 @@
 export const FIELD = Object.freeze({length:110,width:40,endzone:20,brick:20,unit:'yd'});
+// beach: WFDF beach rules 2025-2028 appendix A1.2 (75 x 25 m, 15 m end zones) with the brick 15 m from the goal line; the app works in yards
+const METRES_PER_YARD=0.9144,BEACH_METRES={length:75,width:25,endzone:15,brick:15},yardsFromMetres=metres=>Math.round(metres/METRES_PER_YARD*10)/10;
+export const FIELD_PRESETS=Object.freeze([
+ {id:'grass',label:'7v7 grass',description:`${FIELD.length} × ${FIELD.width} yd, ${FIELD.endzone} yd end zones, brick ${FIELD.brick} yd`,field:FIELD},
+ {id:'beach',label:'5v5 beach',description:`${BEACH_METRES.length} × ${BEACH_METRES.width} m, ${BEACH_METRES.endzone} m end zones, brick ${BEACH_METRES.brick} m`,field:Object.freeze({...Object.fromEntries(Object.entries(BEACH_METRES).map(([key,metres])=>[key,yardsFromMetres(metres)])),unit:'yd'})}
+]);
+// the preset whose length, width, end zones and brick match, or 'custom'
+export function fieldPresetId(field){return FIELD_PRESETS.find(preset=>['length','width','endzone','brick'].every(key=>preset.field[key]===field[key]))?.id||'custom';}
+// a brick mark may sit anywhere from its goal line to midfield
+export function fieldProblem(field){if(![field.length,field.width,field.endzone,field.brick].every(Number.isFinite)||!(field.length>2*field.endzone&&field.endzone>0&&field.width>0))return 'The field needs a length, a width and end zones, with both end zones shorter than the field.';return field.brick>0&&field.endzone+field.brick<=field.length/2?null:`The brick marks must sit between the goal line and midfield: more than 0 and at most ${Math.round((field.length/2-field.endzone)*10)/10} yd from the goal line.`;}
 export const uid = () => globalThis.crypto.randomUUID();
 export const emptyData = () => ({format:'righttrousers',version:1,teams:[],games:[],sources:[],settings:{secondaryPreviousShare:.3,secondaryPreviousPreviousShare:.1,includeSecondaryInTotal:false}});
 export const event = (type,fields={}) => ({id:uid(),type,at:new Date().toISOString(),...fields});
@@ -101,7 +111,7 @@ export const BRICK_TOLERANCE_YARDS=3;
 // the first possession of a point is the pull; distances run from the pulling team's goal line, horizontal is offset from the field's centre line
 export function pullMetrics(possession,point,field){
  const length=field.length,width=field.width,endzone=field.endzone||20,pullingSide=possession.side==='us'?'them':'us',attack=(point.direction||1)*(pullingSide==='us'?1:-1),location=possession.location;
- const brick={x:attack===1?length-endzone-20:endzone+20,y:width/2};
+ const brick={x:attack===1?length-endzone-field.brick:endzone+field.brick,y:width/2};
  return {pullingSide,outOfBounds:Math.hypot(location.x-brick.x,location.y-brick.y)<=BRICK_TOLERANCE_YARDS,vertical:attack===1?location.x-endzone:length-endzone-location.x,horizontal:Math.abs(location.y-width/2)};
 }
 export const STAT_COLUMNS = [

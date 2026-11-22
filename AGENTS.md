@@ -22,12 +22,13 @@ EPT means enhanced pitch tracker.
 
 ## Local 360 footage (EPT)
 
-- "Local footage" (beside "Embed Veo" / "Use Enhanced Tracker") sets `g.localFootage = {name, size}` with `g.enhancedTracker`; `enhancedEnabled` accepts it in place of a Veo link. The File is held only in memory (`rememberLocalFootage` in enhanced-tracker.js); after a reload the viewer asks for the file again and warns, by opening the cones, if the name differs.
+- "Local footage" (game Setup tab, beside "Use Enhanced Tracker") sets `g.localFootage = {name, size}` with `g.enhancedTracker`; `enhancedEnabled` accepts it in place of a Veo link. The File is held only in memory (`rememberLocalFootage` in enhanced-tracker.js); after a reload the viewer asks for the file again and warns, by opening the cones, if the name differs.
 - The clicker treats the file as a lens of `kind: 'equirectangular'`, addressed in the same 2048 x 2048 units as Veo's stacked frame (u = 1024 straight ahead, v = 0 straight up), so jersey sampling and the cone ray-homography work unchanged. Views of it carry `sphere: true` (yaw wraps, the cylinder can show 360°). Footage export is Veo-only.
 - An EPT game with no points starts its first point from Next point. The clicker's `onBegin` has not been called since the in-video Begin button was removed (7724f91).
 
 ## Data model notes
 
+- `game.field` (yards) is chosen on the game's Setup tab: `FIELD_PRESETS` in core.js (7v7 grass = `FIELD`; 5v5 beach = WFDF 75 × 25 m, 15 m end zones, brick 15 m, converted to yards) or custom length/width/end zones/brick (brick = distance in front of each goal line, between the goal line and midfield). The pitch, brick marks and `pullMetrics` read it; the EPT copies length/width/end zones over a saved session's `field_yards` on connect. Changing it never moves recorded locations.
 - Events are ordered in `game.events`; `pointsOf` groups them and applies substitutions to *copies* of the lines, so `point_start.line` stays the starting line. Before 2026-10-03 it mutated the stored array, so older saved games have post-substitution starting lines. Point `events` arrays share event references with `game.events`.
 - Play-by-play edit dialogs list players via `onFieldPlayers` (app.js): the line just before that event (`lineAtEvent`, core.js, subs applied in order), plus the event's stored ids so saving never drops them. With no starting line recorded (every opponent line in the 2026-11-11 library, 30 of our points) it lists the whole roster.
 - Our-side defender fields are `opponentMarkerId` / `opponentReceiverDefenderId`; opponent-side are `markerId` / `receiverDefenderId`.

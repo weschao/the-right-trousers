@@ -931,7 +931,13 @@ window.VeoTracker = {
     }
     stage.append(element('calibration-controls'));
     for (const id of ['fieldLength', 'fieldWidth', 'fieldEndzone']) element(id).disabled = true;
-    if (connection.session) { trackerPendingSeek = connection.session.video_time || 0; ACTIONS.importSession(connection.session); }
+    // the game's Setup tab owns the field size: it wins over the size saved in the session
+    if (connection.session) { trackerPendingSeek = connection.session.video_time || 0; ACTIONS.importSession(connection.session);
+      if (connection.field && ['length', 'width', 'endzone'].some(key => state.field[key] !== connection.field[key])) {
+        ACTIONS.setField({length: connection.field.length, width: connection.field.width, endzone: connection.field.endzone});
+        trackerDirty = true;
+      }
+    }
     else if (connection.local) { ACTIONS.setField(connection.field); ACTIONS.loadEquirectangular(); state.expectedVideoName = connection.local.name; }
     else {
       ACTIONS.setField(connection.field);
