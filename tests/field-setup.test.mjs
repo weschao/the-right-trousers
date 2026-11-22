@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {FIELD,FIELD_PRESETS,fieldPresetId,fieldProblem,pullMetrics} from '../web/core.js';
+import {FIELD,FIELD_PRESETS,fieldPresetId,fieldProblem,pullMetrics,heatmapLayout,heatmapRow} from '../web/core.js';
 
 test('field presets: 7v7 grass is the default field and 5v5 beach is WFDF 75 x 25 m with 15 m end zones in yards',()=>{
  assert.deepEqual(FIELD_PRESETS.map(preset=>preset.id),['grass','beach']);
@@ -46,6 +46,23 @@ test('Video setup copies the game field over the size saved in the session and k
  assert.equal(fresh.field.width,27.3);
 });
 
+test('heatmap grid: grass keeps the 8 x 18 layout with brick lines at a third and two thirds',()=>{
+ const layout=heatmapLayout([FIELD,FIELD]);
+ assert.deepEqual([layout.columns,layout.rows,layout.endzoneRows,layout.centralRows,layout.mixed],[8,18,2,14,false]);
+ assert.deepEqual(layout.lines.map(line=>Math.round(line.at*18*1e9)/1e9),[2,6,9,12,16]);
+ // the old binning: end zones at half scale, 5-yard rows in between
+ const oldRow=depth=>Math.floor((depth<=20?depth/2:depth<=90?depth-10:80+(depth-90)/2)/5);
+ for(let depth=0;depth<=110;depth+=0.5)assert.equal(Math.min(17,Math.floor(heatmapRow(depth,FIELD,2,14))),Math.min(17,oldRow(depth)),`depth ${depth}`);
+});
+test('heatmap grid: beach uses its own box count and brick position, and mixed fields scale zone by zone',()=>{
+ const beach=FIELD_PRESETS[1].field,layout=heatmapLayout([beach,beach,FIELD]);
+ assert.equal(layout.field,beach);assert.equal(layout.mixed,true);
+ assert.deepEqual([layout.columns,layout.centralRows,layout.rows],[5,10,14]);
+ assert.ok(Math.abs(layout.lines[1].at-(2+16.4*10/49.2)/14)<1e-12);
+ // a grass goal line and a beach goal line land on the same row boundary
+ assert.equal(heatmapRow(FIELD.endzone,FIELD,2,10),heatmapRow(beach.endzone,beach,2,10));
+ assert.equal(heatmapRow(FIELD.length/2,FIELD,2,10),7);
+});
 test('a brick mark must sit between its goal line and midfield, and a changed brick is a custom field',()=>{
  assert.equal(fieldProblem({...FIELD,brick:35}),null);
  assert.match(fieldProblem({...FIELD,brick:35.1}),/at most 35 yd/);

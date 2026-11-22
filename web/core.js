@@ -7,6 +7,12 @@ export const FIELD_PRESETS=Object.freeze([
 ]);
 // the preset whose length, width, end zones and brick match, or 'custom'
 export function fieldPresetId(field){return FIELD_PRESETS.find(preset=>['length','width','endzone','brick'].every(key=>preset.field[key]===field[key]))?.id||'custom';}
+// the heatmap grid follows the team's most common field: 5-yard boxes, end zones two boxes deep; other fields are scaled zone by zone
+export function heatmapLayout(fields){const counts=new Map();for(const field of fields){const key=['length','width','endzone','brick'].map(k=>field[k]).join();counts.set(key,{field,count:(counts.get(key)?.count||0)+1});}
+ const field=[...counts.values()].sort((a,b)=>b.count-a.count)[0]?.field||FIELD,endzoneRows=2,central=field.length-2*field.endzone,centralRows=Math.max(1,Math.round(central/5)),columns=Math.max(1,Math.round(field.width/5)),rows=centralRows+2*endzoneRows,brickRows=field.brick*centralRows/central;
+ return {field,mixed:counts.size>1,endzoneRows,centralRows,columns,rows,lines:[{at:endzoneRows/rows},{at:(endzoneRows+brickRows)/rows,label:'Brick'},{at:(endzoneRows+centralRows/2)/rows,label:'Midfield',dashed:true},{at:(endzoneRows+centralRows-brickRows)/rows,label:'Brick'},{at:(endzoneRows+centralRows)/rows}]};}
+// depth runs from the attacking back line; multiplying before dividing keeps 5-yard boundaries exact
+export function heatmapRow(depth,field,endzoneRows,centralRows){const central=field.length-2*field.endzone;return depth<=field.endzone?depth*endzoneRows/field.endzone:depth<=field.length-field.endzone?endzoneRows+(depth-field.endzone)*centralRows/central:endzoneRows+centralRows+(depth-field.length+field.endzone)*endzoneRows/field.endzone;}
 // a brick mark may sit anywhere from its goal line to midfield
 export function fieldProblem(field){if(![field.length,field.width,field.endzone,field.brick].every(Number.isFinite)||!(field.length>2*field.endzone&&field.endzone>0&&field.width>0))return 'The field needs a length, a width and end zones, with both end zones shorter than the field.';return field.brick>0&&field.endzone+field.brick<=field.length/2?null:`The brick marks must sit between the goal line and midfield: more than 0 and at most ${Math.round((field.length/2-field.endzone)*10)/10} yd from the goal line.`;}
 export const uid = () => globalThis.crypto.randomUUID();
