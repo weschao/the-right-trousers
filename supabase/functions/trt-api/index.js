@@ -46,6 +46,15 @@ export function createApi({url,serviceKey,fetcher=fetch}){
    const memberships=await db('trt_memberships?user_id=eq.'+encodeURIComponent(user.id));
    const libraries=admin?await db('trt_libraries?order=name.asc'):memberships.length?await db('trt_libraries?id=in.('+[...new Set(memberships.map(m=>m.library_id))].join(',')+')&order=name.asc'):[];
    if(input.action==='context')return respond({user:{id:user.id,email:user.email},admin,libraries,memberships});
+   // browsers cannot read USAU pages (no CORS headers), so the roster importer asks this function to fetch them
+   if(input.action==='usau'){
+    let target;try{target=new URL(String(input.url));}catch{return respond({error:'Invalid USAU URL'},400);}
+    if(target.protocol!=='https:'||target.hostname!=='play.usaultimate.org')return respond({error:'Only play.usaultimate.org roster URLs can be imported'},400);
+    const page=await fetcher(target,{headers:{'User-Agent':'Mozilla/5.0 (compatible; TheRightTrousers)',Accept:'text/html'},redirect:'manual',signal:AbortSignal.timeout(20000)});
+    if(!page.ok)return respond({error:'USAU returned '+page.status},502);
+    const html=await page.text();if(html.length>5000000)return respond({error:'USAU page too large'},502);
+    return respond({html});
+   }
    const libraryId=input.libraryId;if(!libraries.some(l=>l.id===libraryId))return respond({error:'Library unavailable'},403);
    const context={admin,memberships:memberships.filter(m=>m.library_id===libraryId)};
    if(input.action==='usage'){
