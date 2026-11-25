@@ -54,7 +54,20 @@ export function mirrorGame(game){
   return e;})};
 }
 // a game against a team in the library also belongs to that team: seen from its side, mirrored so 'us' is that team
-export function opponentPerspective(game,teams){const team=teams.find(t=>t.id===game.teamId);return {...mirrorGame(game),teamId:game.opponentTeamId,opponentTeamId:game.teamId,opponent:team.name,opponentRating:team.rating??null,opponents:team.players.map(player=>({...player})),opponentPerspective:true};}
+export function opponentPerspective(game,teams){const team=teams.find(t=>t.id===game.teamId);return {...mirrorGame(game),teamId:game.opponentTeamId,opponentTeamId:game.teamId,opponent:team.name,opponentRating:team.rating??null,opponents:team.players.map(player=>({...player})),opponentPerspective:true,...(game.opponentSeasonId?{seasonId:game.opponentSeasonId}:{seasonId:undefined})};}
+// seasons: team.seasons = [{id,year,playerIds}]; a team without them has one implicit season. a game belongs to the season named by its seasonId (from the opponent's side, opponentSeasonId); unassigned games belong to the team's first season
+export const teamSeasons=team=>team.seasons||[];
+export const seasonForDate=(team,date)=>{const year=new Date(date).getFullYear();return teamSeasons(team).find(season=>Number(season.year)===year)||null;};
+export function seasonOfGame(team,game){const seasons=teamSeasons(team);return seasons.find(season=>season.id===game.seasonId)||seasons[0]||null;}
+export const gamesInSeason=(team,games,seasonId)=>games.filter(game=>seasonOfGame(team,game)?.id===seasonId);
+// the season holding the team's latest-dated game, else the last season created
+export function latestSeason(team,games){const seasons=teamSeasons(team),latest=[...games].filter(game=>game.teamId===team.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];return (latest&&seasonOfGame(team,latest))||seasons[seasons.length-1]||null;}
+// a season's players; players listed in no season belong to the most recently created one
+export function seasonPlayers(team,seasonId,games){const seasons=teamSeasons(team),season=seasons.find(item=>item.id===seasonId);if(!season)return team.players;const listed=new Set(seasons.flatMap(item=>item.playerIds)),isLatest=seasons[seasons.length-1].id===seasonId;return team.players.filter(player=>season.playerIds.includes(player.id)||isLatest&&!listed.has(player.id));}
+export const firstSeasonYear=(team,games)=>games.filter(game=>game.teamId===team.id).map(game=>new Date(game.date).getFullYear()).filter(Number.isFinite).sort((a,b)=>a-b)[0]??null;
+// a team's first extra season turns its existing games into a season of their own, named for its earliest game
+export function addSeason(team,games,year){const seasons=team.seasons||[];if(seasons.length===0){team.seasons=[{id:uid(),year:firstSeasonYear(team,games)??year-1,playerIds:team.players.map(player=>player.id)}];}
+ const previous=latestSeason(team,games),known=new Set(team.players.map(player=>player.id)),season={id:uid(),year,playerIds:[...new Set([...previous.playerIds,...seasonPlayers(team,previous.id,games).map(player=>player.id)])].filter(id=>known.has(id))};team.seasons.push(season);return season;}
 const hasLinkedOpponent=(game,teams)=>!!game.opponentTeamId&&teams.some(t=>t.id===game.opponentTeamId);
 export function gamesForTeam(data,teamId){return [...data.games.filter(g=>g.teamId===teamId),...data.games.filter(g=>g.opponentTeamId===teamId&&hasLinkedOpponent(g,data.teams)).map(g=>opponentPerspective(g,data.teams))];}
 // every game from every library team's side; a game between two library teams appears twice, once per side

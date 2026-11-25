@@ -87,3 +87,5 @@ dialog.wide-modal{max-width:1100px}.throwaway-table{table-layout:fixed;white-spa
 
 .player-stats-table tr.dark-team-row td:not([class*=outlier]){background:#e3e3e0}
 .enhanced-tracking .pitch-toolbar .actions:has([data-action="veo-setup"]){flex:1 1 auto;justify-content:flex-end}
+.team-row{display:flex;align-items:stretch}.team-row>button:first-child{flex:1;min-width:0}.team-nav .season-add{flex:0 0 auto;width:24px;justify-content:center;padding:0;font-size:16px;line-height:1;color:#c6d5c8;background:#284b3b;border-left:1px solid #3d5e4e}.team-nav .season-add:hover{color:white;background:#33604b}.team-nav button.season-item{padding-left:44px}.team-nav button.season-item.chosen{background:#284b3b}
+.team-nav .season-delete{background:transparent;color:#9fb3a3}.team-nav .season-delete:hover{background:#7a3b32;color:white}
