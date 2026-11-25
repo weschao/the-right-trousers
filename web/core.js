@@ -62,12 +62,25 @@ export function seasonOfGame(team,game){const seasons=teamSeasons(team);return s
 export const gamesInSeason=(team,games,seasonId)=>games.filter(game=>seasonOfGame(team,game)?.id===seasonId);
 // the season holding the team's latest-dated game, else the last season created
 export function latestSeason(team,games){const seasons=teamSeasons(team),latest=[...games].filter(game=>game.teamId===team.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)))[0];return (latest&&seasonOfGame(team,latest))||seasons[seasons.length-1]||null;}
-// a season's players; players listed in no season belong to the most recently created one
-export function seasonPlayers(team,seasonId,games){const seasons=teamSeasons(team),season=seasons.find(item=>item.id===seasonId);if(!season)return team.players;const listed=new Set(seasons.flatMap(item=>item.playerIds)),isLatest=seasons[seasons.length-1].id===seasonId;return team.players.filter(player=>season.playerIds.includes(player.id)||isLatest&&!listed.has(player.id));}
+// a season's players: its roster plus anyone who played in its games (so a player merged into another keeps both seasons); players listed in no season belong to the most recently created one
+export function seasonPlayers(team,seasonId,games){const seasons=teamSeasons(team),season=seasons.find(item=>item.id===seasonId);if(!season)return team.players;const listed=new Set(seasons.flatMap(item=>item.playerIds)),isLatest=seasons[seasons.length-1].id===seasonId,played=new Set();
+ for(const game of games){const own=game.teamId===team.id,against=game.opponentTeamId===team.id;if(!own&&!against)continue;if(seasonOfGame(team,own?game:{seasonId:game.opponentSeasonId})?.id!==seasonId)continue;for(const id of playersWhoPlayed(own?game:mirrorGame(game)))played.add(id);}
+ return team.players.filter(player=>season.playerIds.includes(player.id)||played.has(player.id)||isLatest&&!listed.has(player.id));}
 export const firstSeasonYear=(team,games)=>games.filter(game=>game.teamId===team.id).map(game=>new Date(game.date).getFullYear()).filter(Number.isFinite).sort((a,b)=>a-b)[0]??null;
 // a team's first extra season turns its existing games into a season of their own, named for its earliest game
 export function addSeason(team,games,year){const seasons=team.seasons||[];if(seasons.length===0){team.seasons=[{id:uid(),year:firstSeasonYear(team,games)??year-1,playerIds:team.players.map(player=>player.id)}];}
  const previous=latestSeason(team,games),known=new Set(team.players.map(player=>player.id)),season={id:uid(),year,playerIds:[...new Set([...previous.playerIds,...seasonPlayers(team,previous.id,games).map(player=>player.id)])].filter(id=>known.has(id))};team.seasons.push(season);return season;}
+// merge one team into another as season(s) of its own: the source's seasons (or one season of the given year) move to the target, its players are added unmerged, its games and the games against it move over, and the source is removed. returns the target's new seasons
+export function mergeTeamInto(data,sourceId,targetId,year,now=new Date().toISOString()){const source=data.teams.find(t=>t.id===sourceId),target=data.teams.find(t=>t.id===targetId);if(!source||!target||source===target)throw new Error('merge needs two different teams');
+ const incoming=teamSeasons(source).length?teamSeasons(source).map(season=>({...season,playerIds:[...season.playerIds]})):[{id:uid(),year,playerIds:source.players.map(player=>player.id)}];
+ const targetSeasons=target.seasons?.length?target.seasons:[{id:uid(),year:firstSeasonYear(target,data.games)??Math.min(...incoming.map(season=>Number(season.year)))-1,playerIds:target.players.map(player=>player.id)}];
+ const taken=new Set(targetSeasons.map(season=>Number(season.year))),clash=incoming.find(season=>taken.has(Number(season.year)));if(clash)throw new Error(`${target.name} already has a ${clash.year} season`);
+ target.seasons=targetSeasons;
+ const seasonFor=game=>incoming[Math.max(0,teamSeasons(source).indexOf(seasonOfGame(source,game)))].id;
+ for(const game of data.games){let changed=false;if(game.teamId===source.id){game.seasonId=seasonFor(game);game.teamId=target.id;changed=true;}
+  if(game.opponentTeamId===source.id){game.opponentSeasonId=seasonFor({seasonId:game.opponentSeasonId});game.opponentTeamId=target.id;game.opponent=target.name;changed=true;}
+  if(changed)game.updatedAt=now;}
+ const known=new Set(target.players.map(player=>player.id));target.players.push(...source.players.filter(player=>!known.has(player.id)));target.groups=[...(target.groups||[]),...(source.groups||[])];target.seasons.push(...incoming);target.updatedAt=now;data.teams=data.teams.filter(t=>t!==source);return incoming;}
 const hasLinkedOpponent=(game,teams)=>!!game.opponentTeamId&&teams.some(t=>t.id===game.opponentTeamId);
 export function gamesForTeam(data,teamId){return [...data.games.filter(g=>g.teamId===teamId),...data.games.filter(g=>g.opponentTeamId===teamId&&hasLinkedOpponent(g,data.teams)).map(g=>opponentPerspective(g,data.teams))];}
 // every game from every library team's side; a game between two library teams appears twice, once per side
