@@ -173,7 +173,10 @@
   overflow: hidden;
   text-overflow: ellipsis;
   font-size: 10px;
-  white-space: nowrap;
+  line-height: 1.15;
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .quick-player span {
