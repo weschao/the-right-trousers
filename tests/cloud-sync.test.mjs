@@ -140,3 +140,21 @@ test('after any sequence of edits by four users through two workers, every copy 
   assert.ok(!logs.flat().some(entry=>entry.route==='rpc/trt_snapshot'));
  }finally{await pg.close();}
 }));
+
+test('merging teams moves games to the merged-into team, for a user allowed to delete and create games in both',()=>storageTest(async()=>{
+ const {pg,libraryId,library}=await startDatabase(),log=[],api=worker(pg,log);
+ try{
+  const {mergeTeamInto}=await import('../web/core.js'),{changedRecords}=await import('../web/cloud.js');
+  const [teamM,teamO]=library.teams.map(t=>t.id),cold=await api('admin',{action:'library',libraryId}),merged=structuredClone(cold.data);
+  mergeTeamInto(merged,teamO,teamM,2025);
+  const changes=changedRecords(cold.data,merged,cold.versions);
+  assert.ok(changes.some(c=>c.kind==='game'&&c.id==='o1'&&c.payload.teamId===teamM),'o1 moves to team M');
+  await assert.rejects(api('statsM',{action:'save',libraryId,changes}),/permission/i,'a stats member of M alone cannot take games from O');
+  await api('admin',{action:'save',libraryId,changes});
+  const after=await api('admin',{action:'library',libraryId});
+  assert.deepEqual(after.data.teams.map(t=>t.id),[teamM]);
+  assert.equal(after.data.games.find(g=>g.id==='o1').teamId,teamM);
+  assert.equal((await pg.query("select team_id from trt_entities where kind='game' and id='o1'")).rows[0].team_id,teamM);
+  await assert.rejects(pg.query('select trt_apply_changes($1,$2,$3::jsonb)',[ids.statsM,libraryId,JSON.stringify([{kind:'game',id:'m2',payload:{...after.data.games.find(g=>g.id==='m2'),teamId:'nowhere'},revision:after.versions['game:m2']}])]),/Cannot move a game between teams/,'the database still refuses a move without both permissions');
+ }finally{await pg.close();}
+}));

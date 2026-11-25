@@ -109,7 +109,9 @@ export function createApi({url,serviceKey,fetcher=fetch}){
      const teamId=c.deleted?old?.team_id:c.kind==='team'?c.id:c.payload?.teamId;
      const permission=c.kind==='game'?(c.deleted?'games.delete':old?'games.update':'games.create'):c.kind==='team'?'teams.update':c.kind==='settings'?'settings.update':'library.read';
      const primaryTeam=c.kind==='game'&&old?old.team_id:teamId;
-     if(!permits(context,permission,primaryTeam??null)&&!(c.kind==='game'&&old&&permits(context,permission,old.payload.opponentTeamId)))return respond({error:'You do not have permission to make this change'},403);
+     // a game moved to another team (merging teams) is deleted from the old team and created in the new one
+     const moved=c.kind==='game'&&!c.deleted&&old&&!converted.has(key)&&c.payload?.teamId!==old.team_id;
+     if(moved?!(permits(context,'games.delete',old.team_id)&&permits(context,'games.create',teamId??null)):!permits(context,permission,primaryTeam??null)&&!(c.kind==='game'&&old&&permits(context,permission,old.payload.opponentTeamId)))return respond({error:'You do not have permission to make this change'},403);
      if(c.kind==='settings'){if(c.deleted)return respond({error:'Settings cannot be deleted'},400);next.settings=c.payload;continue;}
      const collection={team:'teams',game:'games',source:'sources'}[c.kind];next[collection]=next[collection].filter(item=>item.id!==c.id);
      if(!c.deleted){if(c.payload?.id!==c.id)return respond({error:'Invalid record ID'},400);next[collection].push(c.payload);}
