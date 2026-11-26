@@ -496,6 +496,21 @@ export function removePlayerFromGame(game,playerId){
  if(game.defenderMatchupHistory)game.defenderMatchupHistory=withoutPlayer(game.defenderMatchupHistory);
  if(game.defenderPairings)game.defenderPairings=withoutPlayer(game.defenderPairings);
 }
+// merging two players: every reference to `from` becomes `to`, wherever it is stored. Where `to` already holds a point's
+// line slot or matchup, the `from` copy is dropped rather than doubled. supabase/migrations/202611250002 does the same in SQL
+export function mergePlayerInGame(game,from,to){
+ for(const e of game.events){
+  for(const key of ['line','opponentLine'])if(Array.isArray(e[key])&&e[key].includes(from)&&e[key].includes(to))e[key]=e[key].filter(id=>id!==from);
+  if(Array.isArray(e.matchups)&&e.matchups.some(pair=>pair.includes(to)))e.matchups=e.matchups.filter(pair=>!pair.includes(from));
+ }
+ if(game.opponents)game.opponents=game.opponents.filter(player=>player.id!==from);
+ // writes only where an id changes, so shared frozen objects such as FIELD are never touched
+ const replace=value=>{if(value===from)return to;if(value&&typeof value==='object')for(const key of Object.keys(value)){const next=replace(value[key]);if(next!==value[key])value[key]=next;}return value;};
+ replace(game);
+ const unique=(pairs,keepLast)=>{const seen=new Set(),ordered=keepLast?[...pairs].reverse():pairs,kept=ordered.filter(pair=>{const key=JSON.stringify(pair);if(seen.has(key))return false;seen.add(key);return true;});return keepLast?kept.reverse():kept;};
+ if(game.defenderMatchupHistory)game.defenderMatchupHistory=unique(game.defenderMatchupHistory,true);
+ if(game.defenderPairings)game.defenderPairings=unique(game.defenderPairings,false);
+}
 export function applyUnguarded(game){
  const appliedVersion=game.unguardedApplied===true?1:game.unguardedApplied||0;
  let changed=clearUnguardedBreaks(game);
