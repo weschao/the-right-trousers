@@ -179,6 +179,12 @@
   overflow-wrap: anywhere;
 }
 
+.quick-name {
+  display: inline-block;
+  font-style: normal;
+  white-space: nowrap;
+}
+
 .quick-player span {
   margin-bottom: 5px;
   color: var(--muted);
