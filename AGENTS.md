@@ -14,6 +14,12 @@ EPT means enhanced pitch tracker.
 - `cloud-config.js` has cloud enabled, so a fresh origin shows the Google sign-in. To drive the UI on your own port, serve `web/` with that file's `enabled:true` rewritten to `false` in the response (never edit the file); the origin then seeds from `initial-data.json`.
 - Drive the UI in the in-app browser: the pitch accepts synthetic `MouseEvent('click',{clientX,clientY})` on `#pitch`; saved data is readable from IndexedDB `right-trousers-local` / store `data` / key `library`.
 
+## Coverage
+
+- `npm run coverage` writes `coverage/index.html` (V8 via c8) and `coverage/byte-coverage.txt`. V8, not Istanbul: tests import `web/*.js` as native ESM, and ~0.9 MB of the code they run is slices of `app.js` and the viewer `.html` files evaluated through `node:vm`, which no tool attributes to the source file. `scripts/coverage/vm-slice-preload.mjs` names each vm script and records which runs of it (30+ chars) are verbatim copies of a web file; `remap.mjs` shifts those byte ranges onto the real file.
+- Read bytes% (share of non-whitespace characters that ran). c8 counts each line as a statement (app.js lines average ~430 chars; storage.js reads 83% lines against 17% bytes), and its functions%/branches% count only functions V8 compiled, so a mostly unloaded file looks well covered: on 2026-12-01 app.js read functions 93%, branches 84%, bytes 8%.
+- Code a test rewrites before running (e.g. `seekVeo(seconds) {` into `(seconds)=>`) is mapped only from where the verbatim text resumes.
+
 ## Performance
 
 - `cachedMatchupBreakdown` (all players of a game in one `matchupBreakdowns` pass) and `pointAdvancedRows` (per-point EDGE/opportunities from `pointEdgeRows`, summed for the EAPpm baselines) are cached until the next `render()` or `persist()`. Any code that edits data and then computes stats without one of those in between reads stale values. Cached breakdown rows are shared: copy before changing them.

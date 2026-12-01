@@ -5,3 +5,4 @@ web/initial-data.json
 .DS_Store
 test-data/
 supabase/.temp/
+/coverage/
