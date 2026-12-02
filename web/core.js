@@ -33,6 +33,16 @@ export function lineSlots(roster,playerIds=[],limit=7){
 // the side that scored a point with an unattributed goal (its scoring throws were not recorded), else null. only that side's offense is incomplete:
 // its possessions, EDGE and offensive opportunities leave the point out, as do the other side's EDGE allowed and guarded defense opportunities. the other side's throws were recorded and count
 export const untrackedGoalSide=point=>point.events.find(e=>e.type==='unattributed_goal')?.side??null;
+// every finished point ends in a goal; Statto exports (and an empty point added in the play-by-play) record only the winner. gives each such point an unattributed goal by the winner, just before its point_end; returns how many were added
+export function addMissingGoals(game){
+ let added=0;
+ for(const point of pointsOf(game)){
+  if(!point.winner||point.events.some(e=>e.type==='unattributed_goal'||(e.type==='pass'&&e.outcome==='goal'&&e.side===point.winner)||(e.type==='turnover'&&e.callahan)))continue;
+  const end=point.events.findLast(e=>e.type==='point_end');
+  game.events.splice(game.events.indexOf(end),0,{id:point.id+':goal',type:'unattributed_goal',at:end.at,side:point.winner,location:null});added++;
+ }
+ return added;
+}
 export function pointsOf(game) {
  const points=[]; let point;
  for(const e of game.events){
@@ -546,7 +556,7 @@ function clearUnguardedBreaks(game){
 export function mergeData(current,incoming){
  validateData(incoming);const next=structuredClone(current);let added=0,skipped=0;
  for(const t of incoming.teams){const existing=next.teams.find(x=>x.id===t.id);if(!existing)next.teams.push(t);else{for(const p of t.players){const known=existing.players.find(x=>x.id===p.id);if(!known)existing.players.push(p);else for(const field of ['number','gender'])if(!known[field]&&p[field])known[field]=p[field];}existing.groups??=[];for(const group of t.groups||[])if(!existing.groups.some(x=>x.id===group.id))existing.groups.push(group);if(existing.rating==null&&t.rating!=null)existing.rating=t.rating;}}
- for(const g of incoming.games){const existing=next.games.find(x=>x.id===g.id);if(existing){skipped++;if(!existing.tournament&&g.tournament)existing.tournament=g.tournament;if(existing.opponentRating==null&&g.opponentRating!=null)existing.opponentRating=g.opponentRating;}else{clearBlankPlayerIds(g);clearGameOseSetting(g);applyUnguarded(g);next.games.push(g);added++;}}
+ for(const g of incoming.games){const existing=next.games.find(x=>x.id===g.id);if(existing){skipped++;if(!existing.tournament&&g.tournament)existing.tournament=g.tournament;if(existing.opponentRating==null&&g.opponentRating!=null)existing.opponentRating=g.opponentRating;}else{clearBlankPlayerIds(g);clearGameOseSetting(g);addMissingGoals(g);applyUnguarded(g);next.games.push(g);added++;}}
  for(const source of incoming.sources||[])if(!next.sources.some(s=>s.id===source.id))next.sources.push(source);
  return {data:next,added,skipped};
 }

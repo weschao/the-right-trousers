@@ -1,4 +1,4 @@
-import {emptyData,FIELD,validateData} from './core.js';
+import {emptyData,FIELD,validateData,addMissingGoals} from './core.js';
 const sorted=a=>[...(a||[])].sort((a,b)=>(a.createdAt||'').localeCompare(b.createdAt||''));
 const string=v=>typeof v==='string'?v:'';
 // some Statto exports write a missing player as {} rather than leaving it out
@@ -61,6 +61,8 @@ export function convertStatto(raw,{length=110,width=40}={}){
     }
     if(p.result===1||p.result===-1)game.events.push({id:'statto:result:'+p.uuid,type:'point_end',at:game.events.at(-1).at,winner:p.result===1?'us':'them'});
    }
+   // Statto records an opponent goal only as the point's result
+   addMissingGoals(game);
    output.games.push(game);
   }
  }
