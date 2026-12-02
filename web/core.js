@@ -30,8 +30,9 @@ export function lineSlots(roster,playerIds=[],limit=7){
  const unique=[...new Set(playerIds)].slice(0,limit),players=unique.map(id=>roster.find(player=>player.id===id)).filter(Boolean);
  return [...players,...Array(Math.max(0,limit-players.length)).fill(null)];
 }
-// a point with an unattributed goal is left out of throws per possession and EDGE
-export const pointExcluded=point=>point.events.some(e=>e.type==='unattributed_goal');
+// the side that scored a point with an unattributed goal (its scoring throws were not recorded), else null. only that side's offense is incomplete:
+// its possessions, EDGE and offensive opportunities leave the point out, as do the other side's EDGE allowed and guarded defense opportunities. the other side's throws were recorded and count
+export const untrackedGoalSide=point=>point.events.find(e=>e.type==='unattributed_goal')?.side??null;
 export function pointsOf(game) {
  const points=[]; let point;
  for(const e of game.events){
@@ -222,7 +223,7 @@ export function clearGameOseSetting(game){if(!game.settings||!('ose' in game.set
 export function possessionsOf(games,side='us'){
  const possessions=[];
  for(const game of games)for(const point of pointsOf(game)){
-  if(pointExcluded(point))continue;
+  if(untrackedGoalSide(point)===side)continue;
   const field=game.field||FIELD,attack=(point.direction||1)*(side==='us'?1:-1),
    distanceToEndZone=location=>attack===1?field.length-field.endzone-location.x:location.x-field.endzone;
   let current=null;
@@ -388,12 +389,12 @@ export function matchupBreakdowns(game,side,ose,playerIds=null){
  const offenseRow=(playerId,id)=>{const offense=tablesOf(playerId).offense,key=id||null;if(!offense.has(key))offense.set(key,{opponentId:key,pointIds:new Set(),throws:0,completions:0,throwGain:0,turnovers:0,assists:0,breaks:0,targets:0,catches:0,drops:0,goals:0,catchGain:0,edge:0});return offense.get(key);};
  const defenseRow=(playerId,id)=>{const defense=tablesOf(playerId).defense,key=id||null;if(!defense.has(key))defense.set(key,{opponentId:key,pointIds:new Set(),throwsMarked:0,completionsAllowed:0,throwGainAllowed:0,throwaways:0,breaksAllowed:0,targets:0,catchesAllowed:0,goalsAllowed:0,assistsAllowed:0,catchGainAllowed:0,blocks:0,edgeAllowed:0,edgeAllowedNoThrowaways:0});return defense.get(key);};
  const points=pointsOf(game);
- for(const point of points)for(const e of point.events){
+ for(const point of points){const untracked=untrackedGoalSide(point);for(const e of point.events){
   if(e.type!=='pass')continue;
   const fields=fieldsFor(e.side),marker=e[fields.marker],receiverDefender=e[fields.receiverDefender],ours=e.side===side;
   // pass values are the expensive part, so passes no tracked player took part in are skipped first
   if(ours?!wanted(e.throwerId)&&!wanted(e.receiverId):!wanted(marker)&&!wanted(receiverDefender)&&!(e.outcome==='block'&&wanted(e.blockerId)))continue;
-  const skipEdge=pointExcluded(point),{complete,throwValue,receiveValue}=passEdge(e,point,ose,game.field),gain=complete?passMetrics(e,point).gain:0,turnover=['throwaway','block','stall'].includes(e.outcome);
+  const skipEdge=untracked===e.side,{complete,throwValue,receiveValue}=passEdge(e,point,ose,game.field),gain=complete?passMetrics(e,point).gain:0,turnover=['throwaway','block','stall'].includes(e.outcome);
   if(ours){
    if(wanted(e.throwerId)){const row=offenseRow(e.throwerId,marker);if(!skipEdge)row.pointIds.add(point.id);row.throws++;if(complete){row.completions++;row.throwGain+=gain;}if(turnover)row.turnovers++;if(e.outcome==='goal')row.assists++;if(e.break)row.breaks++;row.edge+=skipEdge?0:throwValue;}
    if(wanted(e.receiverId)){const row=offenseRow(e.receiverId,receiverDefender);if(!skipEdge)row.pointIds.add(point.id);row.targets++;if(complete){row.catches++;row.catchGain+=gain;}if(e.outcome==='drop')row.drops++;if(e.outcome==='goal')row.goals++;row.edge+=skipEdge?0:receiveValue;}
@@ -402,28 +403,27 @@ export function matchupBreakdowns(game,side,ose,playerIds=null){
    if(wanted(receiverDefender)){const row=defenseRow(receiverDefender,e.receiverId);if(!skipEdge)row.pointIds.add(point.id);row.targets++;if(complete){row.catchesAllowed++;row.catchGainAllowed+=gain;}if(e.outcome==='goal')row.goalsAllowed++;row.edgeAllowed+=skipEdge?0:receiveValue;row.edgeAllowedNoThrowaways+=skipEdge?0:receiveValue;}
    if(e.outcome==='block'&&wanted(e.blockerId)){const row=defenseRow(e.blockerId,e.handBlock?e.throwerId:e.receiverId);if(!skipEdge)row.pointIds.add(point.id);row.blocks++;}
   }
- }
+ }}
  // a matchup counts as facing each other on a point even when no pass was recorded, in whichever role their team played that point
  for(const point of points){
-  if(pointExcluded(point))continue;
-  const roles=sideRoles(point,side);
+  const untracked=untrackedGoalSide(point),roles=sideRoles(point,side);
   for(const pair of pointMatchups(point))for(const [playerId,partner] of pair[0]===pair[1]?[[pair[0],pair[1]]]:[[pair[0],pair[1]],[pair[1],pair[0]]]){
    if(!wanted(playerId)||!partner)continue;
    const opponentId=partner===UNKNOWN_MATCHUP?null:partner;
-   if(roles.offense)offenseRow(playerId,opponentId).pointIds.add(point.id);
-   if(roles.defense&&opponentId!==UNGUARDED)defenseRow(playerId,opponentId).pointIds.add(point.id);
+   if(roles.offense&&untracked!==side)offenseRow(playerId,opponentId).pointIds.add(point.id);
+   if(roles.defense&&untracked!==other(side)&&opponentId!==UNGUARDED)defenseRow(playerId,opponentId).pointIds.add(point.id);
   }
  }
  // points matched: the points in which the two players faced each other at least once
  const pointNumberOf=new Map(points.map((point,index)=>[point.id,index+1])),finish=(row,edgeKey,perPointKey)=>{const {pointIds,...rest}=row;return {...rest,points:pointIds.size,pointNumbers:[...pointIds].map(id=>pointNumberOf.get(id)).sort((a,b)=>a-b),[perPointKey]:pointIds.size?row[edgeKey]/pointIds.size:0};};
  return new Map([...players].map(([playerId,{offense,defense}])=>[playerId,{offense:[...offense.values()].map(row=>finish(row,'edge','edgePerPoint')),defense:[...defense.values()].map(row=>finish(row,'edgeAllowed','edgeAllowedPerPoint'))}]));
 }
-// EDGE credit for one point's passes through add(playerId,key,value,noThrowawayValue); secondary credit follows completed passes within a possession
+// EDGE credit for one point's passes through add(playerId,key,value,noThrowawayValue); secondary credit follows completed passes within a possession. passes of the side that scored an unattributed goal earn nothing
 function creditPointEdges(p,ose,field,previousShare,previousPreviousShare,add){
- let previous=[];
+ let previous=[];const untracked=untrackedGoalSide(p);
   for(const e of p.events){
    if(e.type==='possession_start'){if(e.side==='us')previous=[];continue;}
-   if(e.type!=='pass')continue;
+   if(e.type!=='pass'||e.side===untracked)continue;
    const {complete,throwValue,receiveValue}=passEdge(e,p,ose,field);
    if(e.side!=='us'){add(e.markerId,'throwEdgeAllowed',throwValue);add(e.receiverDefenderId,'receiveEdgeAllowed',receiveValue);continue;}
    const throwaway=['throwaway','block','stall'].includes(e.outcome);
@@ -438,7 +438,7 @@ function creditPointEdges(p,ose,field,previousShare,previousPreviousShare,add){
 export function pointEdgeRows(game,playerIds,ose=OSE,previousShare=.3,previousPreviousShare=.1){
  const tracked=new Set(playerIds);
  return pointsOf(game).map(p=>{
-  const rows=new Map();if(pointExcluded(p))return rows;
+  const rows=new Map();if(untrackedGoalSide(p)==='us')return rows;
   const rowOf=id=>{if(!rows.has(id))rows.set(id,{throwingEdge:0,receivingEdge:0,secondaryThrowingEdge:0,throwingEdgeNoThrowaways:0,secondaryThrowingEdgeNoThrowaways:0,opportunities:0});return rows.get(id);};
   if(pointHasOpportunity(p))for(const id of pointPlayers(p))if(tracked.has(id))rowOf(id).opportunities++;
   creditPointEdges(p,ose,game.field,previousShare,previousPreviousShare,(id,key,value,noThrowawayValue=value)=>{if(!tracked.has(id)||!(key in POINT_EDGE_KEYS))return;const row=rowOf(id);row[key]+=value;if(key!=='receivingEdge')row[key+'NoThrowaways']+=noThrowawayValue;});
@@ -451,10 +451,13 @@ function pointHasOpportunity(p){if(p.starting==='O')return true;for(const e of p
 export function advancedStatsFor(game,team,ose=OSE,previousShare=.3,previousPreviousShare=.1,includeSecondaryInTotal=false,huckYards=35){
  const base=statsFor([team],[game],huckYards),rows=new Map(base.map(row=>[row.id,{...row,plusMinus:row.goals+row.assists+row.blocks-row.throwaways-row.drops,throwingEdge:0,receivingEdge:0,secondaryThrowingEdge:0,totalEdge:0,totalEdgePerPoint:0,totalEdgePerTouch:0,lateralEdge:0,ledge:0,ledgePerPoint:0,throwEdgeAllowed:0,receiveEdgeAllowed:0,edgeAllowed:0,edgeAllowedPerPoint:0,opponentScoredRate:0,opponentScoredRateFromD:0,holdRate:null}]));
  const pointList=pointsOf(game);
- const excludedIds=new Set(pointList.filter(pointExcluded).flatMap(p=>[p.id,...p.events.map(e=>e.id)]));
- if(excludedIds.size)for(const row of statsFor([team],[{...game,events:game.events.filter(e=>excludedIds.has(e.id))}],huckYards))if(rows.has(row.id)){rows.get(row.id).opportunities-=row.opportunities;rows.get(row.id).guardedDefenseOpportunities-=row.guardedDefenseOpportunities;}
+ // our unattributed goal takes the point out of our offensive opportunities; theirs, out of our guarded defense opportunities
+ for(const [side,key] of [['us','opportunities'],['them','guardedDefenseOpportunities']]){
+  const ids=new Set(pointList.filter(p=>untrackedGoalSide(p)===side).flatMap(p=>[p.id,...p.events.map(e=>e.id)]));
+  if(ids.size)for(const row of statsFor([team],[{...game,events:game.events.filter(e=>ids.has(e.id))}],huckYards))if(rows.has(row.id))rows.get(row.id)[key]-=row[key];
+ }
  const add=(id,key,value)=>{if(id&&rows.has(id))rows.get(id)[key]+=value;};
- for(const p of pointList)if(!pointExcluded(p))creditPointEdges(p,ose,game.field,previousShare,previousPreviousShare,add);
+ for(const p of pointList)creditPointEdges(p,ose,game.field,previousShare,previousPreviousShare,add);
  for(const row of rows.values()){row.edgeAllowed=row.throwEdgeAllowed+row.receiveEdgeAllowed;row.totalEdge=row.throwingEdge+row.receivingEdge+(includeSecondaryInTotal?row.secondaryThrowingEdge:0);row.totalEdgePerPoint=row.opportunities?row.totalEdge/row.opportunities:0;row.ledge=row.totalEdge+row.lateralEdge;row.ledgePerPoint=row.opportunities?row.ledge/row.opportunities:0;row.edgeAllowedPerPoint=row.guardedDefenseOpportunities?row.edgeAllowed/row.guardedDefenseOpportunities:0;row.opponentScoredRate=row.defenseOpportunities?(row.opponentScoredFromD+row.opponentScoredFromO)/row.defenseOpportunities:0;row.opponentScoredRateFromD=row.defenseOpportunitiesFromD?row.opponentScoredFromD/row.defenseOpportunitiesFromD:0;row.holdRate=row.defenseOpportunitiesFromO?1-row.opponentScoredFromO/row.defenseOpportunitiesFromO:null;const touches=row.catches+row.initiated;row.totalEdgePerTouch=touches?row.totalEdge/touches:0;}
  return {rows:[...rows.values()]};
 }

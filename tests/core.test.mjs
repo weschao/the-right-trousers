@@ -144,17 +144,24 @@ test('a game against a library team belongs to both teams and counts once in the
  const opponentStats=Object.fromEntries(statsFor([opponentTeam],[mirrored]).map(p=>[p.id,p]));assert.equal(opponentStats.q1.goals,1);assert.equal(opponentStats.q0.assists,1);assert.equal(opponentStats.q0.points,1);
  assert.equal(gamesFromEverySide(data).length,2);assert.equal(gamesForTeam({teams:[team],games:[g]},'o').length,0);});
 
-test('an unattributed goal ends the point and removes it from throws per possession and EDGE',()=>{
- const build=withExcluded=>{const g=make();start(g);pickup(g,'us','p0');pass(g,{});pass(g,{throwerId:'p1',receiverId:'p2',outcome:'goal'});
-  if(withExcluded){start(g);pickup(g,'us','p0');pass(g,{});pass(g,{throwerId:'p1',receiverId:'p2',outcome:'throwaway'});g.events.push(event('unattributed_goal',{side:'them',location:null}));}return g;};
- const base=build(false),extra=build(true),points=pointsOf(extra);
- assert.equal(points.at(-1).winner,'them');assert.equal(gameState(extra).active,false);
- assert.deepEqual(throwsPerPossession([extra]),throwsPerPossession([base]));
- const rowsOf=g=>Object.fromEntries(advancedStatsFor(g,team).rows.map(r=>[r.id,r]));
- for(const id of ['p0','p1','p2']){assert.equal(rowsOf(extra)[id].totalEdge,rowsOf(base)[id].totalEdge);assert.equal(rowsOf(extra)[id].opportunities,rowsOf(base)[id].opportunities);}
- const edgeOf=g=>matchupBreakdown(g,'p1','us',OSE).offense.reduce((total,row)=>total+row.edge,0);
- assert.equal(edgeOf(extra),edgeOf(base));
- validateData({...emptyData(),teams:[team],games:[extra]});
+test('an unattributed goal leaves out only the scoring side: its offense and the other side’s EDGE allowed',()=>{
+ // base: one recorded point. extra adds a point in which our throws and theirs are recorded, then someone scores without a recorded throw
+ const build=scorer=>{const g=make();start(g);pickup(g,'us','p0');pass(g,{});pass(g,{throwerId:'p1',receiverId:'p2',outcome:'goal'});
+  if(scorer){start(g);pickup(g,'us','p0');pass(g,{});pass(g,{throwerId:'p1',receiverId:'p2',outcome:'throwaway'});pickup(g,'them',null);pass(g,{side:'them',throwerId:null,receiverId:null,markerId:'p3',receiverDefenderId:'p4',outcome:'throwaway'});g.events.push(event('unattributed_goal',{side:scorer,location:null}));}return g;};
+ const base=build(null),theirs=build('them'),ours=build('us');
+ assert.equal(pointsOf(theirs).at(-1).winner,'them');assert.equal(gameState(theirs).active,false);assert.equal(pointsOf(ours).at(-1).winner,'us');
+ const rowsOf=g=>Object.fromEntries(advancedStatsFor(g,team).rows.map(r=>[r.id,r])),edgeOf=g=>matchupBreakdown(g,'p1','us',OSE).offense.reduce((total,row)=>total+row.edge,0),allowedOf=g=>matchupBreakdown(g,'p3','us',OSE).defense.reduce((total,row)=>total+row.edgeAllowed,0);
+ // their unattributed goal: our recorded throws count; their throws in the point earn no EDGE allowed
+ assert.deepEqual(throwsPerPossession([theirs]).total,{possessions:2,throws:4});assert.deepEqual(throwsPerPossession([theirs],'them'),throwsPerPossession([base],'them'));
+ assert.ok(rowsOf(theirs).p1.totalEdge<rowsOf(base).p1.totalEdge,'the throwaway costs p1');assert.equal(rowsOf(theirs).p1.opportunities,2);assert.notEqual(edgeOf(theirs),edgeOf(base));
+ assert.equal(rowsOf(theirs).p3.edgeAllowed,0);assert.equal(rowsOf(theirs).p3.guardedDefenseOpportunities,0);assert.equal(allowedOf(theirs),0);
+ // our unattributed goal: our throws in the point are left out; their recorded throws count
+ assert.deepEqual(throwsPerPossession([ours]),throwsPerPossession([base]));
+ for(const id of ['p0','p1','p2']){assert.equal(rowsOf(ours)[id].totalEdge,rowsOf(base)[id].totalEdge);assert.equal(rowsOf(ours)[id].opportunities,rowsOf(base)[id].opportunities);}
+ assert.equal(edgeOf(ours),edgeOf(base));assert.ok(rowsOf(ours).p3.edgeAllowed!==0);assert.equal(rowsOf(ours).p3.guardedDefenseOpportunities,1);assert.ok(allowedOf(ours)!==0);
+ // counting stats never leave a point out
+ assert.equal(stats(theirs).p1.passes,2);assert.equal(stats(ours).p1.passes,2);
+ for(const g of [theirs,ours])validateData({...emptyData(),teams:[team],games:[g]});
 });
 
 test('a throw with an unguarded marker is never a break, and saved break flags on such throws are cleared',()=>{const point={direction:1},throwPass=(side,marker)=>({side,force:'forehand',from:{x:50,y:20},to:{x:60,y:5},[side==='us'?'opponentMarkerId':'markerId']:marker});

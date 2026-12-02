@@ -85,7 +85,10 @@ test('xTA removes marked throwaways, stalls and blocks, retaining receiver drops
   near(row.edgeAllowed,core.EDGE_YARD_VALUE*10-2*core.OSE);near(row.edgeAllowedNoThrowaways,core.EDGE_YARD_VALUE*10-core.OSE);
   const mirrored=core.matchupBreakdown(core.mirrorGame(game),'a','them',core.OSE).defense.find(r=>r.opponentId==='x');
   near(mirrored.edgeAllowedNoThrowaways,row.edgeAllowedNoThrowaways);
+  // our own unattributed goal leaves the opponent's recorded throws, and so EDGE allowed, in place; theirs removes them
   game.events.splice(8,0,{id:'unattributed',type:'unattributed_goal',side:'us'});
+  near(core.matchupBreakdown(game,'a','us',core.OSE).defense.find(r=>r.opponentId==='x').edgeAllowedNoThrowaways,row.edgeAllowedNoThrowaways);
+  game.events[8].side='them';
   const excluded=core.matchupBreakdown(game,'a','us',core.OSE).defense.find(r=>r.opponentId==='x');
   assert.equal(excluded.edgeAllowedNoThrowaways,0);
  }

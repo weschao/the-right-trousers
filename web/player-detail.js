@@ -1,4 +1,4 @@
-import {pointsOf,passMetrics,passEdge,pointExcluded,isHuckPass} from './core.js';
+import {pointsOf,passMetrics,passEdge,isHuckPass} from './core.js';
 
 const lostOutcomes=['throwaway','block','stall'];
 
@@ -60,7 +60,6 @@ export function orderOccurrences(rows,libraryGameIds,timestampOf){
 export function unknownPassPlayers(games){
  const found={},known=id=>typeof id==='string'&&id?id:null;
  for(const game of games)for(const point of pointsOf(game)){
-  if(pointExcluded(point))continue;
   for(const event of point.events){
    if(event.type!=='pass'||event.side!=='us'||event.outcome==='stall')continue;
    const thrower=known(event.throwerId),receiver=known(event.receiverId);
@@ -78,7 +77,6 @@ export function connectionStats(games,playerId,direction,oseFor){
    const scoreBefore=`${score[0]}-${score[1]}`;
    if(point.winner==='us')score[0]++;
    if(point.winner==='them')score[1]++;
-   if(pointExcluded(point))return;
    for(const event of point.events){
     // a stall is not a throw to anyone, so it has no partner and no place in these rows
     if(event.type!=='pass'||event.side!=='us'||event.outcome==='stall')continue;
